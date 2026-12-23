@@ -63,13 +63,27 @@ export const Icon = ({ name }) => (
 );
 
 // MOR Electric mark, drawn as SVG so it stays sharp and follows light and dark themes.
-export const Logo = () => (
-  <svg viewBox="0 0 200 200" role="img" aria-label="MOR Electric">
-    <rect x="52" y="8" width="96" height="96" rx="14" fill="none" stroke="currentColor" strokeWidth="3" />
-    <text x="100" y="70" textAnchor="middle" fontFamily="'Helvetica Neue', Arial, sans-serif" fontSize="44" fill="currentColor">M</text>
-    <circle cx="100" cy="88" r="4" fill="var(--copper)" />
+// The MOR ELECTRIC mark (white tile, charcoal frame and M, copper dot) with the name under it.
+export const LogoMark = ({ size }) => (
+  <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden="true">
+    <rect width="100" height="100" rx="24" fill="#FFFFFF" />
+    <rect x="9" y="9" width="82" height="82" rx="17" fill="none" stroke="#2E3440" strokeWidth="1.2" />
+    <path d="M39 60 L39 37 L50 53 L61 37 L61 60" fill="none" stroke="#2E3440" strokeWidth="1.5" strokeLinejoin="miter" />
+    <circle cx="50" cy="71" r="5.5" fill="#D4874A" opacity="0.3" />
+    <circle cx="50" cy="71" r="3" fill="#D4874A" />
+  </svg>
+);
+export const Logo = ({ className }) => (
+  <svg className={className} viewBox="0 0 200 190" role="img" aria-label="MOR Electric">
+    <g transform="translate(46 0) scale(1.08)">
+      <rect width="100" height="100" rx="24" fill="#FFFFFF" />
+      <rect x="9" y="9" width="82" height="82" rx="17" fill="none" stroke="#2E3440" strokeWidth="1.2" />
+      <path d="M39 60 L39 37 L50 53 L61 37 L61 60" fill="none" stroke="#2E3440" strokeWidth="1.5" strokeLinejoin="miter" />
+      <circle cx="50" cy="71" r="5.5" fill="#D4874A" opacity="0.3" />
+      <circle cx="50" cy="71" r="3" fill="#D4874A" />
+    </g>
     <text x="104" y="146" textAnchor="middle" fontFamily="'Helvetica Neue', Arial, sans-serif" fontSize="19" letterSpacing="9" fill="currentColor" direction="ltr">MOR</text>
-    <text x="102" y="176" textAnchor="middle" fontFamily="'Helvetica Neue', Arial, sans-serif" fontSize="14" letterSpacing="4.5" fill="var(--copper)" direction="ltr">ELECTRIC</text>
+    <text x="102" y="174" textAnchor="middle" fontFamily="'Helvetica Neue', Arial, sans-serif" fontSize="14" letterSpacing="4.5" fill="#D4874A" direction="ltr">ELECTRIC</text>
   </svg>
 );
 

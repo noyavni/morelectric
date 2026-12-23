@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as store from '../store.js';
+import { LogoMark } from '../components.jsx';
 import { dayLabel, hh, money, telLink } from '../util.js';
 
 // The page a client opens from a price offer. No login; the token in the link is the key.
@@ -22,7 +23,7 @@ export default function Quote({ token }) {
   const closed = q.status === 'declined' || q.status === 'transferred';
   return (
     <div className="booking">
-      <header className="top"><div className="bar"><div><h1>{q.business}</h1><p>{q.trade ? `${q.trade} · ` : ''}הצעת מחיר</p></div></div></header>
+      <header className="top"><div className="bar"><div className="who"><LogoMark size={46} /><div><h1>{q.business}</h1><p>{q.trade ? `${q.trade} · ` : ''}הצעת מחיר</p></div></div></div></header>
       <main>
         <div className="quote-page">
           <p style={{ fontSize: 18, margin: '0 0 12px' }}>{q.clientName ? `היי ${q.clientName}, ` : ''}זו ההצעה לעבודה שביקשת:</p>

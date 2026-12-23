@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import * as store from '../store.js';
+import { Logo } from '../components.jsx';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -16,7 +17,7 @@ export default function Login() {
   const run = fn => async e => { e.preventDefault(); setErr(''); setBusy(true); try { await fn(); } catch (x) { setErr(/rate limit/i.test(x.message || '') ? 'נשלחו יותר מדי מיילים בשעה האחרונה. נסו שוב מאוחר יותר, או היכנסו עם סיסמה.' : x.message || 'משהו השתבש, נסו שוב'); } setBusy(false); };
   return (
     <div className="center">
-      <img src="./icon.svg" alt="" className="logo" />
+      <Logo className="logo" />
       <h1 style={{ fontSize: 34 }}>היומן שלך</h1>
       <p className="muted">יומן עבודות ותורים לבעלי מקצוע עצמאיים.</p>
       {!byLink ? (

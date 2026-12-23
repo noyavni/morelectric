@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as store from '../store.js';
+import { LogoMark } from '../components.jsx';
 import { DAY_NAMES, addDays, today, parseDay, dayLabel, hh, hoursFor, isPast, overlaps, freeHours, CATEGORIES } from '../util.js';
 
 // The page a client opens from the professional's link. No login, sees only free and taken hours.
@@ -67,7 +68,7 @@ export default function Booking({ slug }) {
   return (
     <div className="booking">
       <header className="top">
-        <div className="bar"><div><h1>{pro.name}</h1><p>{pro.trade ? `${pro.trade} · ` : ''}בחרו יום ושעה פנויים</p></div></div>
+        <div className="bar"><div className="who"><LogoMark size={46} /><div><h1>{pro.name}</h1><p>{pro.trade ? `${pro.trade} · ` : ''}בחרו יום ושעה פנויים</p></div></div></div>
         <div className="strip">
           {days.map(k => { const d = parseDay(k); return (
             <button key={k} className={k === day ? 'on' : ''} aria-pressed={k === day} disabled={!counts[k]} onClick={() => { setDay(k); setHour(null); setErr(''); }}>
