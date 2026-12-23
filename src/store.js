@@ -125,6 +125,10 @@ export async function verifyCode(email, token) {
   const { error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
   if (error) throw error;
 }
+export async function signInPassword(email, password) {
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) throw new Error(/invalid/i.test(error.message) ? 'האימייל או הסיסמה לא נכונים' : error.message);
+}
 export async function signOut() { if (sb) await sb.auth.signOut(); }
 
 // ---------- owner: profile ----------
