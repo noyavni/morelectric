@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import * as store from '../store.js';
 import { MessageSheet, useToast, Attachments } from '../components.jsx';
 import MorningDoc, { MorningDocs, quoteUrl } from './MorningDoc.jsx';
-import { addDays, today, dayLabel, hh, durText, freeHours, room, overlaps, confirmText, quoteText, money, uid, phoneKey, cityOf, CATEGORIES, catName, catIcon, categoryOf } from '../util.js';
+import { addDays, today, dayLabel, hh, durText, freeHours, room, overlaps, confirmText, quoteText, money, uid, phoneKey, cityOf, CATEGORIES, catName, catIcon, categoryOf, transferState, transferLabel } from '../util.js';
 
 export { quoteUrl };
 
@@ -104,6 +104,7 @@ function Request({ job, who, profile, jobs, reload, onMessage, onMorning }) {
         {job.note && <p>״{job.note}״</p>}
         <Attachments list={job.attachments} />
         <MorningDocs job={job} />
+        {transferState(job) && <p className="tr-line">↗ הועבר ל{job.transferTo.name}: {transferLabel(job)}</p>}
       </div>
       <div className="pick">
         <div><label htmlFor={`d-${job.id}`}>יום</label>

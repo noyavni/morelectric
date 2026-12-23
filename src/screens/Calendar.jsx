@@ -3,7 +3,7 @@ import * as store from '../store.js';
 import { Sheet, MessageSheet, useToast, Logo, copy, Attachments } from '../components.jsx';
 import MorningDoc, { MorningDocs } from './MorningDoc.jsx';
 import { Colleagues } from './Settings.jsx';
-import { DAY_NAMES, addDays, today, parseDay, dayLabel, hh, durText, hoursFor, holding, isPast, overlaps, room, freeHours, confirmText, reminderText, waLink, colleagueText, transferClientText, transferUrl, transferState, TRANSFER_STATES, uid, money, phoneKey, catIcon, categoryOf } from '../util.js';
+import { DAY_NAMES, addDays, today, parseDay, dayLabel, hh, durText, hoursFor, holding, isPast, overlaps, room, freeHours, confirmText, reminderText, waLink, colleagueText, transferClientText, transferUrl, transferState, transferLabel, TRANSFER_STATES, uid, money, phoneKey, catIcon, categoryOf } from '../util.js';
 
 export default function Calendar({ profile, jobs, clients = [], reload, setProfile }) {
   const favs = new Set(clients.filter(c => c.favorite).map(c => c.key));
@@ -151,7 +151,7 @@ export function JobCard({ job, onOpen, fav }) {
       {(job.clientName || job.phone) && <p>{[job.clientName, job.phone].filter(Boolean).join(' · ')}</p>}
       {job.address && <p>{job.address}</p>}
       {job.attachments?.length > 0 && <p>📎 {job.attachments.length === 1 ? (job.attachments[0].type === 'video' ? 'סרטון מצורף' : 'תמונה מצורפת') : `${job.attachments.length} קבצים מצורפים`}</p>}
-      {transferState(job) && <p className={`tr-line tr-${transferState(job)}`}>↗ {job.transferTo.name}: {TRANSFER_STATES[transferState(job)]}</p>}
+      {transferState(job) && <p className={`tr-line tr-${transferState(job)}`}>↗ {job.transferTo.name}: {transferLabel(job)}</p>}
       {job.price != null && job.quoteStatus && <p>{money(job.price)} · {job.quoteStatus === 'accepted' ? 'הלקוח אישר' : job.quoteStatus === 'declined' ? 'הלקוח דחה' : 'ממתין ללקוח'}</p>}
     </button>
   );
@@ -297,12 +297,15 @@ function TransferPanel({ job, profile, reload, onMessage, onTransfer }) {
   const resend = colleagueText(profile, job, t, transferUrl(t.token));
   return (
     <div className={`tr-panel tr-${st}`}>
-      <b>↗ העברה ל{t.name}: {TRANSFER_STATES[st]}</b>
+      <b>↗ העברה ל{t.name}: {transferLabel(job)}</b>
       <ol className="tr-steps">
-        <li className="on">נשלח{t.sentAt ? ` · ${when(t.sentAt)}` : ''}</li>
+        <li className="on">נשלח{t.auto ? ' אוטומטית' : ''}{t.sentAt ? ` · ${when(t.sentAt)}` : ''}</li>
+        {t.auto && <li className={['delivered', 'read'].includes(t.waStatus) || st !== 'sent' ? 'on' : ''}>נמסר{t.deliveredAt ? ` · ${when(t.deliveredAt)}` : ''}</li>}
+        {t.auto && <li className={t.waStatus === 'read' || st !== 'sent' ? 'on' : ''}>נקרא{t.readAt ? ` · ${when(t.readAt)}` : ''}</li>}
         <li className={st !== 'sent' ? 'on' : ''}>ההודעה נפתחה{t.seenAt ? ` · ${when(t.seenAt)}` : ''}</li>
         <li className={st === 'accepted' || st === 'declined' ? 'on' : ''}>{st === 'declined' ? 'לא יכול' : 'אישר'}{t.answeredAt ? ` · ${when(t.answeredAt)}` : ''}</li>
       </ol>
+      {t.waStatus === 'failed' && <p className="err">וואטסאפ לא הצליח למסור את ההודעה{t.waError ? `: ${t.waError}` : ''}. אפשר לשלוח ידנית.</p>}
       {t.note && <p className="msg">״{t.note}״</p>}
       <div className="row-gap" style={{ marginTop: 6 }}>
         {st === 'accepted' && job.phone && <button className="pri" onClick={() => onMessage({ title: `עדכון ל${job.clientName || 'לקוח'}`, text: transferClientText(profile, job, t), phone: job.phone })}>הודעה ללקוח על {firstOf(t.name)}</button>}
@@ -348,7 +351,8 @@ function TransferSheet({ job, profile, setProfile, onClose, reload }) {
   const [done, setDone] = useState(null); // { job, colleague }
   const [sent, setSent] = useState({});
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (job) { setPick(null); setAdding(false); setDone(null); setSent({}); setBusy(false); } }, [job]);
+  const [wa, setWa] = useState(null); // automatic WhatsApp: { connected }
+  useEffect(() => { if (job) { setPick(null); setAdding(false); setDone(null); setSent({}); setBusy(false); store.whatsapp('status').then(setWa).catch(() => setWa({ connected: false })); } }, [job]);
   if (!job && !done) return <Sheet open={false} onClose={onClose} />;
   const list = profile.colleagues || [];
   const chosen = list.find(c => c.id === pick);
@@ -363,7 +367,15 @@ function TransferSheet({ job, profile, setProfile, onClose, reload }) {
     const c = { name: chosen.name, trade: chosen.trade, phone: chosen.phone };
     const token = globalThis.crypto?.randomUUID?.() || `${uid()}${uid()}`;
     const t = { ...c, token, state: 'sent', sentAt: new Date().toISOString() };
-    try { const saved = await store.saveJob({ ...job, transferTo: t }); reload(); setDone({ job: { ...job, ...saved, transferTo: t }, colleague: t }); }
+    try {
+      const saved = await store.saveJob({ ...job, transferTo: t });
+      let auto = null, autoErr = '';
+      if (wa?.connected) {
+        try { auto = await store.whatsapp('send_transfer', { jobId: saved.id, link: transferUrl(token) }); }
+        catch (e) { autoErr = e.message || 'השליחה האוטומטית נכשלה'; }
+      }
+      reload(); setDone({ job: { ...job, ...saved, transferTo: auto?.transferTo || t }, colleague: auto?.transferTo || t, auto: !!auto, autoErr });
+    }
     catch (e) { toast(e.message || 'ההעברה נכשלה'); setBusy(false); }
   };
   const close = () => { setDone(null); onClose(); };
@@ -371,9 +383,17 @@ function TransferSheet({ job, profile, setProfile, onClose, reload }) {
   if (done) {
     const { job: j, colleague: c } = done;
     const text = colleagueText(profile, j, c, transferUrl(c.token));
+    if (done.auto) return (
+      <Sheet open onClose={close} label="העברה לקולגה">
+        <h3>✓ הבקשה נשלחה ל{c.name} בוואטסאפ</h3>
+        <p className="muted" style={{ margin: '4px 0 0' }}>{dayLabel(j.day)}, {hh(j.start)}. ההודעה יצאה אוטומטית עם קישור לאישור. ביומן יופיע כשהיא תימסר, כשתיקרא וכשתגיע תשובה. עד האישור השעה נשארת שמורה אצלך.</p>
+        <div className="row-gap"><button className="pri" onClick={close}>סיום</button></div>
+      </Sheet>
+    );
     return (
       <Sheet open onClose={close} label="העברה לקולגה">
         <h3>נשאר לשלוח ל{c.name}</h3>
+        {done.autoErr && <p className="err">השליחה האוטומטית לא הצליחה: {done.autoErr}. אפשר לשלוח ידנית:</p>}
         <p className="muted" style={{ margin: '4px 0 0' }}>{dayLabel(j.day)}, {hh(j.start)}. בהודעה יש קישור לאישור. כשהקישור ייפתח וכשתגיע תשובה, זה יופיע ביומן. עד האישור השעה נשארת שמורה אצלך.</p>
         <div className="card" style={{ marginTop: 12 }}>
           <b>{sent.c ? '✓ ' : ''}הודעה ל{c.name}</b>
@@ -405,7 +425,7 @@ function TransferSheet({ job, profile, setProfile, onClose, reload }) {
       {(adding || !list.length)
         ? <div style={{ marginTop: 10 }}><Colleagues list={list} onChange={saveList} /></div>
         : <button type="button" className="ghost" style={{ marginTop: 8 }} onClick={() => setAdding(true)}>+ קולגה חדש/ה</button>}
-      <p className="muted small" style={{ margin: '12px 0 0' }}>תוכן הודעה לקולגה עם פרטי העבודה וקישור לאישור. השעה תתפנה ביומן שלך רק כשהעבודה תאושר, ואז מעדכנים את הלקוח.</p>
+      <p className="muted small" style={{ margin: '12px 0 0' }}>{wa?.connected ? 'הודעה עם פרטי העבודה וקישור לאישור תישלח אוטומטית בוואטסאפ.' : 'תוכן הודעה לקולגה עם פרטי העבודה וקישור לאישור.'} השעה תתפנה ביומן שלך רק כשהעבודה תאושר, ואז מעדכנים את הלקוח.</p>
       <div className="row-gap">
         <button className="pri" disabled={!chosen || busy} onClick={confirm}>{chosen ? `שליחת בקשה ל${chosen.name}` : 'בחרו קולגה'}</button>
         <button type="button" onClick={onClose}>ביטול</button>

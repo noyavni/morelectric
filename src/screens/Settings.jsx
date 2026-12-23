@@ -79,6 +79,7 @@ export default function Settings({ profile, setProfile, onSaved, onboarding, rel
               <a className="btn" href={url} target="_blank" rel="noopener">תצוגה מקדימה</a>
             </div>
             <MorningConnect />
+            <WhatsAppConnect />
             <h2 style={{ marginTop: 28 }}>חשבון</h2>
             {store.mode === 'local'
               ? <><p className="muted">מצב הדגמה. כדי שלקוחות מבחוץ יוכלו לקבוע תור, צריך לחבר שרת (Supabase).</p>
@@ -170,6 +171,52 @@ function PasswordChange() {
       <p className="err" role="alert">{err}</p>
       <button className="pri" disabled={busy}>שמירת סיסמה</button>
     </form>
+  );
+}
+
+// The approved template the automatic transfer message uses (WhatsApp Manager → Message templates, Utility, Hebrew).
+export const WA_TEMPLATE = `היי {{1}}, יש לי עבודה בשבילך מ{{2}}:
+מתי: {{3}}
+מה צריך: {{4}}
+כתובת: {{5}}
+לאישור שהעבודה אצלך, או שלא מתאים: {{6}}
+תודה רבה!`;
+
+// Automatic WhatsApp through Meta's WhatsApp Business Platform. The token goes once to the server and is never shown again.
+function WhatsAppConnect() {
+  const toast = useToast();
+  const [st, setSt] = useState(null);
+  const [k, setK] = useState({ phoneId: '', token: '', template: 'job_transfer' });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => { store.whatsapp('status').then(setSt).catch(e => setSt({ connected: false, error: e.message })); }, []);
+  const save = async () => {
+    setBusy(true); setErr('');
+    try { const r = await store.whatsapp('save_keys', { ...k, lang: 'he' }); setSt({ ...st, ...r, connected: true }); setK({ phoneId: '', token: '', template: 'job_transfer' }); toast('וואטסאפ אוטומטי מחובר'); }
+    catch (e) { setErr(e.message || 'החיבור נכשל'); }
+    setBusy(false);
+  };
+  const off = async () => { try { await store.whatsapp('disconnect'); setSt({ ...st, connected: false }); toast('וואטסאפ אוטומטי נותק'); } catch (e) { toast(e.message); } };
+  return (
+    <>
+      <h2 style={{ marginTop: 28 }}>💬 וואטסאפ אוטומטי</h2>
+      {st === null ? <p className="muted">בודק…</p> : st.connected ? <>
+        <p><span className="qs ok">✓ מחובר</span> {st.name}{st.phone ? <> · <span dir="ltr">{st.phone}</span></> : ''}{st.demo ? ' · הדגמה' : ''}</p>
+        <p className="muted small">העברות לקולגות נשלחות אוטומטית מהמספר הזה, ורואים ביומן כשההודעה נמסרה ונקראה. תבנית: <span dir="ltr">{st.template}</span></p>
+        <button onClick={off}>ניתוק</button>
+      </> : <>
+        <p className="muted small" style={{ margin: '4px 0 8px' }}>שליחת הודעות לקולגות בלי לפתוח וואטסאפ, דרך WhatsApp Business Platform של Meta. מדביקים כאן את הפרטים מ-Meta (ההסבר המלא בקובץ ההוראות). הטוקן נשמר בשרת בלבד ולא יוצג שוב.{st.demo && ' במצב הדגמה החיבור מדומה ושום דבר לא נשלח.'}</p>
+        <label htmlFor="wa-id">מזהה מספר הטלפון (Phone number ID)</label><input id="wa-id" dir="ltr" inputMode="numeric" autoComplete="off" value={k.phoneId} onChange={e => setK({ ...k, phoneId: e.target.value })} />
+        <label htmlFor="wa-token">טוקן גישה קבוע (Access token)</label><input id="wa-token" type="password" dir="ltr" autoComplete="off" value={k.token} onChange={e => setK({ ...k, token: e.target.value })} />
+        <label htmlFor="wa-tpl">שם התבנית המאושרת</label><input id="wa-tpl" dir="ltr" autoComplete="off" value={k.template} onChange={e => setK({ ...k, template: e.target.value })} />
+        <details className="small" style={{ marginTop: 8 }}><summary>נוסח התבנית ליצירה ב-Meta</summary>
+          <div className="msg">{WA_TEMPLATE}</div>
+          <button type="button" className="ghost" onClick={() => copy(WA_TEMPLATE, toast)}>העתקת הנוסח</button>
+        </details>
+        <p className="err" role="alert">{err || st.error || ''}</p>
+        <button className="pri" disabled={busy || !k.phoneId || !k.token} onClick={save}>{busy ? 'בודק…' : 'חיבור ובדיקה'}</button>
+      </>}
+    </>
   );
 }
 

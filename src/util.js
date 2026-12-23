@@ -66,6 +66,15 @@ export const transferUrl = token => `${location.origin}${location.pathname}#/tra
 // Where a hand-over stands: sent → seen (the colleague opened the link) → accepted / declined
 export const transferState = j => j?.transferTo?.token ? (j.transferTo.state || 'sent') : null;
 export const TRANSFER_STATES = { sent: 'נשלח, עוד לא נפתח', seen: 'ראה את ההודעה, עוד לא ענה', accepted: 'אישר', declined: 'לא יכול' };
+// With automatic WhatsApp, Meta also reports delivered and read
+export const transferLabel = j => {
+  const st = transferState(j), wa = j?.transferTo?.waStatus;
+  if (st === 'seen') return 'פתח את הקישור, עוד לא ענה';
+  if (st === 'sent' && wa === 'failed') return 'השליחה בוואטסאפ נכשלה';
+  if (st === 'sent' && wa === 'read') return 'קרא את ההודעה, עוד לא ענה';
+  if (st === 'sent' && wa === 'delivered') return 'ההודעה נמסרה, עוד לא נקראה';
+  return TRANSFER_STATES[st] || '';
+};
 export const transferClientText = (p, j, c) => `${hi(j)}, עדכון קטן: העבודה ${whenWord(j.day)} ב-${hh(j.start)}${at(j)} תתבצע על ידי ${c.name}${c.trade ? ` (${c.trade})` : ''}. המועד נשאר כמו שקבענו.\nהטלפון: ${c.phone}\nאם יש שאלות, אפשר לכתוב לי או ישירות ל${firstName(c.name)}.\n${sign(p)}`;
 export const reminderText = (p, j) => `${hi(j)}, רק תזכורת קטנה: נתראה מחר ב-${hh(j.start)}${at(j)}.\nאם משהו השתנה, לכתוב לי ונסתדר.\n${sign(p)}`;
 

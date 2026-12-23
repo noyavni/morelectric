@@ -69,6 +69,17 @@ create table if not exists morning_keys (
 );
 alter table morning_keys enable row level security;
 
+-- WhatsApp Business Platform (Meta Cloud API) access for automatic messages. Like morning_keys: row security on,
+-- no policies, so only the 'whatsapp' Edge Function (service role) can read or write it.
+create table if not exists whatsapp_keys (
+  owner uuid primary key references profiles on delete cascade,
+  phone_id text not null, token text not null, template text not null default 'job_transfer', lang text not null default 'he',
+  phone text, name text, updated_at timestamptz default now()
+);
+alter table whatsapp_keys enable row level security;
+-- Receipts from WhatsApp find the job by the message id
+create index if not exists jobs_wamid on jobs ((transferred_to->>'wamid'));
+
 -- Invoices that arrive by email (forwarded to the owner's private address) or are uploaded by hand.
 -- Numbered by invoice date within each month and sent to the accountant month by month.
 alter table profiles add column if not exists inbox_token text unique default replace(gen_random_uuid()::text, '-', '');

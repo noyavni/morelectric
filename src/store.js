@@ -178,6 +178,36 @@ export function watchJobs(cb) {
   return () => sb.removeChannel(ch);
 }
 
+// ---------- automatic WhatsApp (Meta Cloud API, through the 'whatsapp' Edge Function) ----------
+// In the demo nothing is sent: the connection and the receipts are simulated.
+export async function whatsapp(action, payload = {}) {
+  if (!sb) {
+    const w = local.whatsapp || {};
+    if (action === 'status') return { connected: !!w.connected, phone: w.phone || '', name: w.name || '', template: w.template || '', demo: true };
+    if (action === 'save_keys') {
+      if (!/^\d{6,30}$/.test(String(payload.phoneId || '').trim()) || String(payload.token || '').trim().length < 20) throw new Error('צריך מזהה מספר טלפון (ספרות בלבד) וטוקן גישה');
+      local.whatsapp = { connected: true, phone: '+972 3-555-0100', name: local.profile.name, template: payload.template || 'job_transfer' }; saveLocal();
+      return { ...local.whatsapp, demo: true };
+    }
+    if (action === 'disconnect') { local.whatsapp = {}; saveLocal(); return { connected: false }; }
+    if (!w.connected) throw new Error('וואטסאפ אוטומטי לא מחובר. מחברים בהגדרות.');
+    if (action === 'send_transfer') {
+      const j = local.jobs.find(x => x.id === payload.jobId); if (!j?.transferTo) throw new Error('ההעברה לא נמצאה');
+      j.transferTo = { ...j.transferTo, wamid: `demo.${uid()}`, waStatus: 'sent', auto: true, sentAt: new Date().toISOString() }; saveLocal();
+      // Simulated receipts, like Meta's webhook would report them
+      const bump = (st, ms) => setTimeout(() => { const x = local.jobs.find(y => y.id === j.id); if (!x?.transferTo) return;
+        x.transferTo = { ...x.transferTo, waStatus: st, [`${st}At`]: new Date().toISOString() }; saveLocal(); listeners.forEach(f => f()); }, ms);
+      bump('delivered', 1500); bump('read', 4000);
+      return { sent: true, transferTo: j.transferTo, demo: true };
+    }
+    throw new Error('unknown action');
+  }
+  const { data, error } = await sb.functions.invoke('whatsapp', { body: { action, ...payload } });
+  if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch { /* keep message */ } throw new Error(msg); }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
 // ---------- colleague's link for a handed-over job (no login) ----------
 const asTransfer = (j, p) => {
   const t = j.transferTo || {}, ok = t.state === 'accepted';

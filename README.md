@@ -62,3 +62,16 @@ supabase secrets set INBOUND_KEY=<טקסט אקראי ארוך>
 - `src/util.js` תאריכים, חישוב שעות פנויות ונוסחי הודעות.
 - `src/screens/` המסכים.
 - `supabase/schema.sql` הטבלאות, הרשאות RLS ושלוש פונקציות ציבוריות לעמוד הלקוח. הן חושפות רק שם עסק, שעות עבודה ושעות תפוסות.
+
+## וואטסאפ אוטומטי (WhatsApp Business Platform של Meta)
+
+כשמחובר, הבקשה לקולגה בהעברת עבודה יוצאת לבד, ורואים ביומן כשההודעה נמסרה ונקראה.
+ההודעות יוצאות ממספר עסקי שמחובר ל-API, לא מהוואטסאפ האישי.
+
+1. **חשבון ומספר:** ב-https://business.facebook.com יוצרים חשבון עסקי. ב-https://developers.facebook.com יוצרים אפליקציה מסוג Business ומוסיפים לה את המוצר WhatsApp. מוסיפים מספר טלפון לשליחה ומאמתים אותו ב-SMS או בשיחה.
+2. **תבנית:** ב-WhatsApp Manager ← Message templates יוצרים תבנית בשם `job_transfer`, קטגוריה **Utility**, שפה **Hebrew**, עם הנוסח שמופיע במערכת ב"הגדרות ← וואטסאפ אוטומטי ← נוסח התבנית". מחכים לאישור של Meta.
+3. **טוקן קבוע:** ב-Business Settings ← System users יוצרים משתמש מערכת, נותנים לו גישה לאפליקציה ולחשבון הוואטסאפ, ויוצרים טוקן עם ההרשאות `whatsapp_business_messaging` ו-`whatsapp_business_management`.
+4. **הפונקציה:** ב-Supabase ← Edge Functions יוצרים פונקציה בשם `whatsapp` עם הקוד מ-`supabase/functions/whatsapp/index.ts`. בהגדרות שלה מכבים את **Verify JWT**.
+   ב-Edge Functions ← Secrets מוסיפים `WA_VERIFY_TOKEN` (מילה סודית שתבחרו) ו-`WA_APP_SECRET` (App secret מהגדרות האפליקציה ב-Meta).
+5. **אישורי קריאה:** באפליקציה ב-Meta ← WhatsApp ← Configuration ← Webhook: בכתובת שמים `https://<project>.supabase.co/functions/v1/whatsapp`, וב-Verify token את אותה מילה מ-`WA_VERIFY_TOKEN`. לוחצים Verify and save ומסמנים את השדה `messages`.
+6. **חיבור:** במערכת ← הגדרות ← וואטסאפ אוטומטי מדביקים את Phone number ID ואת הטוקן ולוחצים "חיבור ובדיקה".
