@@ -17,6 +17,12 @@ function setup() {
   importInvoices();
 }
 
+// מתחילים מחדש מהמייל הראשון (למשל אחרי תקלה). הקבצים שכבר נכנסו לא ייכנסו פעמיים.
+function resetImport() {
+  PropertiesService.getScriptProperties().deleteAllProperties();
+  console.log('בוצע איפוס. הריצה הבאה תעבור שוב על כל המיילים.');
+}
+
 function importInvoices() {
   const props = PropertiesService.getScriptProperties();
   const since = props.getProperty('since');
@@ -24,6 +30,7 @@ function importInvoices() {
   const q = QUERY_ + (since ? ' after:' + since : '');
   const began = Date.now();
   let saved = 0, dup = 0, failed = 0;
+  try {
   while (Date.now() - began < 4.5 * 60 * 1000) { // Google stops a run after 6 minutes; the rest continues next hour
     const threads = GmailApp.search(q, start, 20);
     if (!threads.length) {
@@ -45,11 +52,22 @@ function importInvoices() {
           }),
         });
         let b = {}; try { b = JSON.parse(res.getContentText() || '{}'); } catch (e) {}
-        if (b.saved) saved++; else if (b.duplicate) dup++; else { failed++; console.log(res.getResponseCode() + ' ' + res.getContentText()); }
+        const code = res.getResponseCode();
+        if (b.saved) saved++; else if (b.duplicate) dup++;
+        else if (code === 404 || code === 401 || code === 403 || code >= 500) throw new Error('STOP ' + code + ' ' + res.getContentText());
+        else { failed++; console.log(code + ' ' + res.getContentText()); }
       });
     }));
     start += threads.length;
     props.setProperty('start', String(start));
+  }
+  } catch (e) {
+    if (!String(e.message).startsWith('STOP')) throw e;
+    console.log('המערכת לא קיבלה את הקבצים (' + e.message.slice(5, 120) + '). שום מייל לא סומן כטופל, והריצה הבאה תנסה שוב.');
+    const c = e.message.slice(5, 8);
+    console.log(c === '404' ? 'הפונקציה invoices-import לא נמצאה ב-Supabase: צריך להעלות אותה, בדיוק בשם הזה.'
+      : c === '401' ? 'צריך לכבות את Verify JWT בהגדרות של הפונקציה invoices-import ב-Supabase.'
+      : c === '403' ? 'המפתח בסקריפט לא מוכר. מעתיקים שוב את הקוד מהמערכת.' : 'בדקו את הפונקציה invoices-import ב-Supabase.');
   }
   console.log('חשבוניות חדשות: ' + saved + ' · כבר היו במערכת: ' + dup + (failed ? ' · נכשלו: ' + failed : ''));
 }
