@@ -122,6 +122,26 @@ function setup() {
   importInvoices();
 }
 
+// בדיקה: כמה מיילים עם PDF יש, כמה מתאימים לחיפוש, ומה כבר שמור במערכת. לא משנה כלום.
+function checkGmail() {
+  const props = PropertiesService.getScriptProperties();
+  console.log('מושכים מ-' + FROM_ + ' · התקדמות: ' + (props.getProperty('start') || 0) + ' שיחות' + (props.getProperty('since') ? ' · סיים סבב, ממשיך מ-' + props.getProperty('since') : ''));
+  [['מתאימים לחיפוש (חשבוניות)', QUERY_], ['כל המיילים עם PDF', 'has:attachment filename:pdf']].forEach(function (x) {
+    const threads = GmailApp.search(x[1] + ' after:' + FROM_, 0, 200);
+    const months = {}; let pdfs = 0;
+    threads.forEach(function (t) { t.getMessages().forEach(function (m) {
+      const n = m.getAttachments().filter(function (a) { return /pdf/i.test(a.getContentType()) || /.pdf$/i.test(a.getName()); }).length;
+      if (!n) return; pdfs += n;
+      const k = Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'yyyy-MM'); months[k] = (months[k] || 0) + n;
+    }); });
+    console.log(x[0] + ': ' + threads.length + (threads.length === 200 ? '+' : '') + ' שיחות, ' + pdfs + ' קבצי PDF · לפי חודש: ' + JSON.stringify(months));
+  });
+  const res = UrlFetchApp.fetch(URL_, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify({ token: TOKEN_, ping: true }) });
+  let b = {}; try { b = JSON.parse(res.getContentText() || '{}'); } catch (e) {}
+  if (b.ok) console.log('המערכת עונה ✓ · שמורים בה ' + b.total + ' קבצים · לפי שנת החשבונית: ' + JSON.stringify(b.byYear));
+  else console.log('המערכת ענתה ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 150) + (res.getResponseCode() === 400 ? ' (כנראה שהפונקציה ב-Supabase עוד בגרסה הישנה: מעלים את הקוד החדש שלה)' : ''));
+}
+
 // מתחילים מחדש מהמייל הראשון (למשל אחרי תקלה). הקבצים שכבר נכנסו לא ייכנסו פעמיים.
 function resetImport() {
   PropertiesService.getScriptProperties().deleteAllProperties();
