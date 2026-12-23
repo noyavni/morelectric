@@ -158,11 +158,13 @@ export function classifyDoc(text, inv, ownerNames = []) {
   const head = low.slice(0, 250);
   const toOwner = owners.some(n => new RegExp(`(לכבוד|עבור|שם הלקוח|לקוח|to|bill to)\\s*:?\\s*[^\\d]{0,25}${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(low));
   let kind = '';
-  if (toOwner) kind = 'expense';
+  // the title at the top of the document says what it is
+  if (notInvoice(t.slice(0, 400)) && !INVOICE_RE.test(t.slice(0, 400))) kind = 'other';
+  else if (toOwner) kind = 'expense';
   else if (owners.some(n => head.includes(n))) kind = 'income';
   // the supplier's name: the business name next to its company number (ח.פ / ע.מ / עוסק מורשה)
   let supplier = '', taxId = '';
-  const idRe = /([א-תA-Za-z"'״.& -]{0,40}?)\s*(?:בע"מ|בע״מ|Ltd\.?)?\s*[-,|]?\s*(?:ח\.?\s?פ\.?|ע\.?\s?מ\.?|ח"פ|ע"מ|ח״פ|ע״מ|עוסק מורשה|מס' עוסק|מספר עוסק|Company No\.?|Reg\.? No\.?|VAT No\.?)\s*:?\s*(\d[\d\s-]{6,12}\d)/gi;
+  const idRe = /([א-תA-Za-z"'״.& -]{0,40}?)\s*(?:בע"מ|בע״מ|Ltd\.?)?\s*[-,|]?\s*(?:ח\.?\s?פ\.?|ע\.?\s?מ\.?|ח"פ|ע"מ|ח״פ|ע״מ|עוסק מורשה|מס' עוסק|מספר עוסק|Company No\.?|Reg\.? No\.?|VAT No\.?|עוסק פטור|ע\.?\s?פ\.?|ע"פ|מספר ע\.?מ\.?|מס\.? עוסק מורשה|עוסק מס'?|תיק עוסק)(?:\s*\/\s*(?:ע\.?\s?מ\.?|ח\.?\s?פ\.?|ע"מ|ח"פ))?\s*(?:מס'?|מספר)?\s*:?\s*(\d[\d\s-]{6,12}\d)/gi;
   if (kind !== 'income') { let mm; while ((mm = idRe.exec(t))) { const n = mm[1].trim(); const id = mm[2].replace(/\D/g, ''); if (id.length >= 8 && id.length <= 9 && !owners.some(o => lc(n).includes(o))) { taxId = normTaxId(id); break; } } }
   const vague = !inv.supplier || /^(לא ידוע|greeninvoice|morning|gmail)$/i.test(inv.supplier) || /@/.test(inv.supplier);
   if (vague) {
@@ -206,4 +208,9 @@ export const invTopic = k => INV_TOPICS.find(t => t[0] === k) || INV_TOPICS.at(-
 
 // Income or expense: whatever came from חשבונית ירוקה / Morning is income (documents the owner issued), unless changed by hand.
 const INCOME_RE = /greeninvoice|morning\.co|mrng\.|חשבונית ירוקה|מורנינג/i;
-export const invKindOf = x => x.kind || (INCOME_RE.test(`${x.sender || ''} ${x.supplier || ''} ${x.subject || ''}`) ? 'income' : 'expense');
+// Not invoices: quotes, orders, delivery notes, transaction accounts (חשבון עסקה, not a tax document).
+// Invoices, tax invoice/receipts, credit invoices and receipts stay.
+const NOT_INVOICE_RE = /הצעת מחיר|הצעות מחיר|quotation|\bquote\b|price offer|תעודת משלוח|delivery note|הזמנת (עבודה|רכש)|purchase order|חשבון עסקה|חשבונית עסקה|proforma|פרופורמה|דרישת תשלום/i;
+const INVOICE_RE = /חשבונית מס|חשבונית זיכוי|זיכוי|קבלה|tax invoice|credit note|receipt|invoice(?! request)/i;
+export const notInvoice = (subjectOrHead = '') => NOT_INVOICE_RE.test(subjectOrHead) && !/חשבונית מס|חשבונית זיכוי|tax invoice|credit note/i.test(subjectOrHead);
+export const invKindOf = x => x.kind || (notInvoice(`${x.subject || ''} ${x.fileName || ''}`) ? 'other' : INCOME_RE.test(`${x.sender || ''} ${x.supplier || ''} ${x.subject || ''}`) ? 'income' : 'expense');

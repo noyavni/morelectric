@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
-import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, normName } from '../util.js';
+import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, normName } from '../util.js';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -54,6 +54,7 @@ export default function Invoices({ profile }) {
 
   if (!raw) return <><Head n={0} /><main><div className="center muted">טוען…</div></main></>;
   const list = raw.filter(x => invKindOf(x) === kind), nIncome = raw.filter(x => invKindOf(x) === 'income').length;
+  const nOther = raw.filter(x => invKindOf(x) === 'other').length, nExpense = raw.length - nIncome - nOther;
   const months = [...new Set(list.map(x => x.date.slice(0, 7)))].sort().reverse();
   const byMonth = m => numbered(list.filter(x => x.date.startsWith(m)));
   const addr = store.inboxAddress(profile);
@@ -129,8 +130,13 @@ export default function Invoices({ profile }) {
         </div>
 
         {raw.length > 0 && <div className="seg kind-tabs" role="tablist" aria-label="הוצאות או הכנסות">
-          <button role="tab" aria-selected={kind === 'expense'} className={kind === 'expense' ? 'on' : ''} onClick={() => { setKind('expense'); setOpen(null); setOpenGroup(null); }}>💸 הוצאות <span className="muted">({raw.length - nIncome})</span></button>
+          <button role="tab" aria-selected={kind === 'expense'} className={kind === 'expense' ? 'on' : ''} onClick={() => { setKind('expense'); setOpen(null); setOpenGroup(null); }}>💸 הוצאות <span className="muted">({nExpense})</span></button>
           <button role="tab" aria-selected={kind === 'income'} className={kind === 'income' ? 'on' : ''} onClick={() => { setKind('income'); setOpen(null); setOpenGroup(null); }}>💰 הכנסות <span className="muted">({nIncome})</span></button>
+          {(nOther > 0 || kind === 'other') && <button role="tab" aria-selected={kind === 'other'} className={kind === 'other' ? 'on' : ''} onClick={() => { setKind('other'); setOpen(null); setOpenGroup(null); }}>📝 לא חשבוניות <span className="muted">({nOther})</span></button>}
+        </div>}
+        {kind === 'other' && <div className="kind-note">
+          <p className="muted small">הצעות מחיר, תעודות משלוח, הזמנות וחשבונות עסקה. הם לא חשבוניות, ולכן לא נספרים בהכנסות ובהוצאות ולא נשלחים לרואה החשבון.</p>
+          {list.length > 0 && <DeleteBtn items={list} label="לא חשבוניות" group onDone={load} />}
         </div>}
         {kind === 'income' && <p className="muted small kind-note">מסמכים שהפקת בחשבונית ירוקה (מורנינג) ועותק שלהם הגיע למייל. הם לא נכללים בהוצאות. ספק ששולח לך דרך חשבונית ירוקה מגיע לכאן גם הוא: פותחים ✎ ומעבירים להוצאות.</p>}
         {kind === 'income' && !list.length && <div className="empty">עוד אין כאן מסמכים מחשבונית ירוקה.</div>}
@@ -259,7 +265,7 @@ function EditInvoice({ inv, all, onClose, onDone }) {
         {inv.subject && <p className="muted small" style={{ margin: '6px 0 0' }}>נושא המייל: {inv.subject}</p>}
         <label htmlFor="iv-sup">שולח / ספק</label><input id="iv-sup" value={f.supplier} onChange={e => setF({ ...f, supplier: e.target.value })} />
         <label htmlFor="iv-kind">סוג</label>
-        <select id="iv-kind" value={f.kind} onChange={e => setF({ ...f, kind: e.target.value })}><option value="expense">💸 הוצאה</option><option value="income">💰 הכנסה</option></select>
+        <select id="iv-kind" value={f.kind} onChange={e => setF({ ...f, kind: e.target.value })}><option value="expense">💸 הוצאה</option><option value="income">💰 הכנסה</option><option value="other">📝 לא חשבונית (הצעת מחיר וכו׳)</option></select>
         <label htmlFor="iv-topic">נושא</label>
         <select id="iv-topic" value={f.topic} onChange={e => setF({ ...f, topic: e.target.value })}>{INV_TOPICS.map(([k, t, ic]) => <option key={k} value={k}>{ic} {t}</option>)}</select>
         <label htmlFor="iv-amt">סכום (₪)</label><input id="iv-amt" inputMode="decimal" dir="ltr" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} />
@@ -307,7 +313,7 @@ function GmailSetup({ profile }) {
   const urlOk = !fnUrl || /^https:\/\/[a-z0-9]+\.supabase\.co\/functions\/v1\/[\w-]+\/?$/.test(fnUrl.trim());
   const setUrl = v => { setFnUrl(v); localStorage.setItem('gmail-fn-url', v.trim()); };
   let code = gmailScript(fnUrl.trim() && urlOk ? fnUrl.trim().replace(/\/$/, '') : store.importUrl(), token, fromYear);
-  if (all) code = code.replace(GMAIL_QUERY, 'has:attachment filename:pdf');
+  if (all) code = code.replace(GMAIL_QUERY, 'has:attachment filename:pdf -subject:"הצעת מחיר"');
   return (
     <>
       <p className="muted small" style={{ margin: '4px 0' }}>סקריפט קטן בתוך חשבון ה-Google שלך קורא את המיילים (קריאה בלבד), מוצא קבצי PDF ומכניס אותם לכאן, כל שעה. בפעם הראשונה הוא מושך גם את כל הישנים. הכול מסודר לפי חודש, לפי שולח ולפי נושא.</p>
@@ -382,6 +388,8 @@ function smartFields(inv, text, profile, rules = {}) {
   const out = { topic: c.topic, ...(c.kind ? { kind: c.kind } : {}), ...(c.supplier ? { supplier: c.supplier } : {}), ...(c.taxId ? { taxId: c.taxId } : {}) };
   const r = ruleFor({ taxId: c.taxId || inv.taxId, supplier: c.supplier || inv.supplier }, rules);
   if (r) { if (r.topic) out.topic = r.topic; if (r.kind) out.kind = r.kind; if (r.name) out.supplier = r.name; }
+  // a quote stays a quote, even from a supplier whose invoices are income or expense
+  if (notInvoice(`${inv.subject || ''} ${inv.fileName || ''}`) || c.kind === 'other') out.kind = 'other';
   return out;
 }
 
@@ -405,7 +413,7 @@ function SupplierRule({ title, items, rule, onDone }) {
     <div className="sup-rule">
       <label htmlFor={`sr-t-${title}`} className="small">קטגוריה לספק</label>
       <select id={`sr-t-${title}`} value={topic} onChange={e => setTopic(e.target.value)}>{INV_TOPICS.map(([k, t, ic]) => <option key={k} value={k}>{ic} {t}</option>)}</select>
-      <select aria-label="הכנסה או הוצאה" value={kind} onChange={e => setKind(e.target.value)}><option value="expense">💸 הוצאה</option><option value="income">💰 הכנסה</option></select>
+      <select aria-label="הכנסה או הוצאה" value={kind} onChange={e => setKind(e.target.value)}><option value="expense">💸 הוצאה</option><option value="income">💰 הכנסה</option><option value="other">📝 לא חשבונית</option></select>
       <button className="pri" disabled={busy} onClick={save}>{busy ? 'שומר…' : 'שמירה לכל הקבצים'}</button>
     </div>
   );

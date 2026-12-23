@@ -2,7 +2,7 @@
 // It only reads Gmail (the manifest limits it to gmail.readonly), finds emails with invoice PDFs and sends each PDF
 // to the 'invoices-import' function with the owner's private key. Runs every hour; the first run also takes old mail.
 
-export const GMAIL_QUERY = 'has:attachment filename:pdf (חשבונית OR "חשבונית מס" OR קבלה OR "חשבון עסקה" OR invoice OR receipt)';
+export const GMAIL_QUERY = 'has:attachment filename:pdf (חשבונית OR "חשבונית מס" OR "חשבונית זיכוי" OR קבלה OR invoice OR receipt) -subject:"הצעת מחיר" -subject:"תעודת משלוח"';
 
 export const gmailScript = (url, token, fromYear = 2026) => `// MOR ELECTRIC: משיכת חשבוניות מה-Gmail למערכת. קריאה בלבד: הסקריפט לא שולח, לא מוחק ולא משנה שום מייל.
 const URL_ = '${url}';
@@ -75,7 +75,7 @@ function importInvoices() {
         });
         let b = {}; try { b = JSON.parse(res.getContentText() || '{}'); } catch (e) {}
         const code = res.getResponseCode();
-        if (b.saved) saved++; else if (b.duplicate) dup++;
+        if (b.saved) saved++; else if (b.duplicate || b.skipped) dup++;
         else if (code === 404 || code === 401 || code === 403 || code >= 500) throw new Error('STOP ' + code + ' ' + res.getContentText());
         else { failed++; console.log(code + ' ' + res.getContentText()); }
       });

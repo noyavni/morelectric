@@ -404,10 +404,10 @@ async function seedDemoInvoices() {
     list.push({ id, date: addDays(day, 1), dateChecked: false, supplier: he, subject: `חשבונית מס ${no}`, amount: null, path, fileName: `invoice-${no}.pdf`, source: 'email', receivedAt: new Date().toISOString() });
   }
   // Documents the owner issued in חשבונית ירוקה (a copy reaches their email): income
-  for (const [no, amount, ago, client] of [[20014, 1800, -15, 'דנה לוי'], [20015, 650, -4, 'משה כהן']]) {
+  for (const [no, amount, ago, client, quote] of [[20014, 1800, -15, 'דנה לוי'], [20015, 650, -4, 'משה כהן'], [1007, 2400, -3, 'יוסי אברהם', true]]) {
     const day = addDays(today(), ago), [y, m, d] = day.split('-'), id = uid(), path = `inv/${id}.pdf`;
-    await idbDo('readwrite', s => s.put(demoPdf(['MOR ELECTRIC', `Tax invoice / receipt no. ${no}`, `Date: ${d}/${m}/${y}`, `To: ${client}`, `Total: ${amount.toFixed(2)} ILS`]), path));
-    list.push({ id, date: day, dateChecked: false, supplier: 'MOR ELECTRIC', subject: `חשבונית מס / קבלה ${no} מאת MOR ELECTRIC`, sender: 'no-reply@greeninvoice.co.il', amount: null, path, fileName: `${no}.pdf`, source: 'email', receivedAt: new Date().toISOString() });
+    await idbDo('readwrite', s => s.put(demoPdf(['MOR ELECTRIC', quote ? `Quotation no. ${no}` : `Tax invoice / receipt no. ${no}`, `Date: ${d}/${m}/${y}`, `To: ${client}`, `Total: ${amount.toFixed(2)} ILS`]), path));
+    list.push({ id, date: day, dateChecked: false, supplier: 'MOR ELECTRIC', subject: quote ? `הצעת מחיר ${no} מאת MOR ELECTRIC` : `חשבונית מס / קבלה ${no} מאת MOR ELECTRIC`, sender: 'no-reply@greeninvoice.co.il', amount: null, path, fileName: `${no}.pdf`, source: 'email', receivedAt: new Date().toISOString() });
   }
   return list;
 }

@@ -43,6 +43,9 @@ Deno.serve(async req => {
     return json({ ok: true, total: (rows || []).length, byYear });
   }
 
+  // Quotes and the like are not invoices: not saved
+  if (/הצעת מחיר|quotation|תעודת משלוח/i.test(String(m.subject || '')) && !/חשבונית מס|חשבונית זיכוי/.test(String(m.subject || ''))) return json({ skipped: 'not an invoice' });
+
   const key = `gmail:${String(m.messageId || '').slice(0, 80)}:${Number(m.index) || 0}`;
   if (!m.messageId) return json({ error: 'missing messageId' }, 400);
   const { data: seen } = await db.from('invoices').select('id').eq('owner', owner.id).eq('source_key', key).maybeSingle();
