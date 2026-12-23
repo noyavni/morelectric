@@ -5,7 +5,11 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
-  const [err, setErr] = useState('');
+  // A sign-in link that failed (expired, already used) comes back with the reason in the address
+  const [err, setErr] = useState(() => {
+    const q = new URLSearchParams(location.hash.replace(/^#\/?/, '') + '&' + location.search.slice(1));
+    return q.get('error_description') ? 'הקישור לא עבד או שפג תוקפו. שלחו קישור חדש.' : '';
+  });
   const [busy, setBusy] = useState(false);
   const run = fn => async e => { e.preventDefault(); setErr(''); setBusy(true); try { await fn(); } catch (x) { setErr(x.message || 'משהו השתבש, נסו שוב'); } setBusy(false); };
   return (
@@ -18,12 +22,13 @@ export default function Login() {
           <label htmlFor="l-email">אימייל</label>
           <input id="l-email" type="email" dir="ltr" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} />
           <p className="err" role="alert">{err}</p>
-          <button className="pri wide" disabled={busy}>שליחת קוד כניסה</button>
+          <button className="pri wide" disabled={busy}>שליחת קישור כניסה</button>
         </form>
       ) : (
         <form onSubmit={run(() => store.verifyCode(email.trim(), code.trim()))}>
-          <p>שלחנו קוד ל־<b dir="ltr">{email}</b></p>
-          <label htmlFor="l-code">הקוד מהמייל</label>
+          <p>שלחנו מייל ל־<b dir="ltr">{email}</b></p>
+          <p className="muted">פתחו אותו ולחצו על הקישור שבו, ותיכנסו ישר ליומן. לא הגיע? כדאי לבדוק גם בספאם.</p>
+          <label htmlFor="l-code">או הקלידו את הקוד מהמייל, אם יש בו קוד</label>
           <input id="l-code" inputMode="numeric" autoComplete="one-time-code" dir="ltr" required value={code} onChange={e => setCode(e.target.value)} />
           <p className="err" role="alert">{err}</p>
           <button className="pri wide" disabled={busy}>כניסה</button>

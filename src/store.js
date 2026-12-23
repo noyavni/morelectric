@@ -116,7 +116,9 @@ export function onAuth(cb) {
   return () => data.subscription.unsubscribe();
 }
 export async function sendCode(email) {
-  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+  // The email carries a sign-in link back to this page (and a code, where the email template includes {{ .Token }}).
+  const back = location.origin + location.pathname;
+  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: back } });
   if (error) throw error;
 }
 export async function verifyCode(email, token) {
