@@ -4,11 +4,13 @@
 
 export const GMAIL_QUERY = 'has:attachment filename:pdf (חשבונית OR "חשבונית מס" OR קבלה OR "חשבון עסקה" OR invoice OR receipt)';
 
-export const gmailScript = (url, token) => `// MOR ELECTRIC: משיכת חשבוניות מה-Gmail למערכת. קריאה בלבד: הסקריפט לא שולח, לא מוחק ולא משנה שום מייל.
+export const gmailScript = (url, token, fromYear = 2026) => `// MOR ELECTRIC: משיכת חשבוניות מה-Gmail למערכת. קריאה בלבד: הסקריפט לא שולח, לא מוחק ולא משנה שום מייל.
 const URL_ = '${url}';
 const TOKEN_ = '${token}'; // המפתח הפרטי שלך. לא לשתף.
 // אילו מיילים נחשבים חשבוניות. אפשר להוסיף שמות של ספקים, למשל: OR from:bezeq.co.il
 const QUERY_ = '${GMAIL_QUERY.replace(/'/g, "\\'")}';
+// מושכים רק מיילים מהתאריך הזה והלאה
+const FROM_ = '${fromYear}/01/01';
 
 // מריצים פעם אחת: מתזמן ריצה כל שעה ומושך את כל החשבוניות הקיימות.
 function setup() {
@@ -27,7 +29,7 @@ function importInvoices() {
   const props = PropertiesService.getScriptProperties();
   const since = props.getProperty('since');
   let start = Number(props.getProperty('start') || 0);
-  const q = QUERY_ + (since ? ' after:' + since : '');
+  const q = QUERY_ + ' after:' + (since || FROM_);
   const began = Date.now();
   let saved = 0, dup = 0, failed = 0;
   try {

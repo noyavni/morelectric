@@ -123,6 +123,7 @@ export default function Invoices({ profile }) {
           <label htmlFor="inv-up" className="btn file-btn" style={{ marginTop: 10 }}>{busy || '⬆ העלאת PDF ידנית'}</label>
         </div>
 
+        {list.length > 0 && <CleanOld list={list} onDone={load} />}
         {list.length > 0 && <div className="chips" role="radiogroup" aria-label="סידור">
           {[['month', '📅 לפי חודש'], ['sender', '🏷️ לפי שולח'], ['topic', '🗂️ לפי נושא']].map(([k, t]) =>
             <button key={k} role="radio" aria-checked={by === k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setOpenGroup(null); }}>{t}</button>)}
@@ -257,13 +258,14 @@ function GmailSetup({ profile }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
+  const [fromYear, setFromYear] = useState(2026);
   const [token, setToken] = useState(profile?.inboxToken || '');
   const [err, setErr] = useState('');
   const start = async () => {
     setOpen(!open); setErr('');
     if (!token) { try { setToken(await store.ensureInboxToken()); } catch (e) { setErr(e.message || 'לא הצלחנו להכין מפתח'); } }
   };
-  let code = gmailScript(store.importUrl(), token);
+  let code = gmailScript(store.importUrl(), token, fromYear);
   if (all) code = code.replace(GMAIL_QUERY, 'has:attachment filename:pdf');
   return (
     <>
@@ -277,7 +279,11 @@ function GmailSetup({ profile }) {
           <div className="seg" role="radiogroup" style={{ marginTop: 6 }}>
             <label><input type="radio" name="gq" checked={!all} onChange={() => setAll(false)} />רק חשבוניות וקבלות</label>
             <label><input type="radio" name="gq" checked={all} onChange={() => setAll(true)} />כל קבצי ה-PDF</label>
-          </div></li>
+          </div>
+          <label htmlFor="gq-year" style={{ marginTop: 8 }}>ממיילים משנת</label>
+          <select id="gq-year" value={fromYear} onChange={e => setFromYear(Number(e.target.value))}>
+            {Array.from({ length: 8 }, (_, i) => new Date().getFullYear() - i).map(y => <option key={y} value={y}>{y} והלאה</option>)}
+          </select></li>
         <li>פותחים את <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> כשמחוברים לחשבון ה-Gmail שלך. נפתח פרויקט חדש.</li>
         <li>בקובץ <b dir="ltr">Code.gs</b> מוחקים הכול ומדביקים את הקוד:
           <div className="row-gap" style={{ marginTop: 6 }}><button type="button" className="pri" onClick={() => copy(code, toast)}>העתקת הקוד</button></div></li>
@@ -288,5 +294,36 @@ function GmailSetup({ profile }) {
         <li>זהו. בתחתית מופיע כמה קבצים נכנסו. אם יש הרבה מיילים, ההמשך נמשך לבד בכל שעה.</li>
       </ol>}
     </>
+  );
+}
+
+// Delete everything older than a chosen year, in one go (with a second click to confirm).
+function CleanOld({ list, onDone }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [year, setYear] = useState(2026);
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const day = `${year}-01-01`, n = list.filter(x => x.date < day).length;
+  const years = Array.from({ length: 8 }, (_, i) => new Date().getFullYear() + 1 - i);
+  const run = async () => {
+    setBusy(true);
+    try { const k = await store.deleteInvoicesBefore(day); toast(k === 1 ? 'נמחקה חשבונית אחת' : `נמחקו ${k} חשבוניות`); setSure(false); setOpen(false); onDone(); }
+    catch (e) { toast(e.message || 'המחיקה נכשלה'); }
+    setBusy(false);
+  };
+  if (!open) return <button className="linklike small" style={{ margin: '0 0 8px' }} onClick={() => setOpen(true)}>🧹 מחיקת חשבוניות ישנות</button>;
+  return (
+    <div className="card clean-old">
+      <label htmlFor="co-year">מחיקת כל החשבוניות מלפני שנת</label>
+      <select id="co-year" value={year} onChange={e => { setYear(Number(e.target.value)); setSure(false); }}>{years.map(y => <option key={y} value={y}>{y}</option>)}</select>
+      <p className="small" style={{ margin: '8px 0' }}>{n ? <>יימחקו <b>{n}</b> חשבוניות עם תאריך לפני 01.01.{year}, יחד עם הקבצים. אי אפשר לשחזר.</> : `אין חשבוניות לפני ${year}.`}</p>
+      <div className="row-gap">
+        {n > 0 && (sure
+          ? <button className="danger" disabled={busy} onClick={run}>{busy ? 'מוחק…' : `כן, למחוק ${n}`}</button>
+          : <button className="danger" onClick={() => setSure(true)}>מחיקה</button>)}
+        <button className="ghost" onClick={() => { setOpen(false); setSure(false); }}>ביטול</button>
+      </div>
+    </div>
   );
 }

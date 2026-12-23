@@ -438,6 +438,23 @@ export async function deleteInvoice(inv) {
   const { error } = await sb.from('invoices').delete().eq('id', inv.id);
   if (error) throw error;
 }
+// Deletes every invoice dated before `day` (YYYY-MM-DD), with its file. Returns how many were deleted.
+export async function deleteInvoicesBefore(day) {
+  if (!sb) {
+    const old = (local.invoices || []).filter(x => x.date < day);
+    local.invoices = (local.invoices || []).filter(x => x.date >= day); saveLocal();
+    old.forEach(x => idbDo('readwrite', st => st.delete(x.path)).catch(() => {}));
+    return old.length;
+  }
+  const { data, error } = await sb.from('invoices').select('id,file_path').lt('invoice_date', day);
+  if (error) throw error;
+  for (let i = 0; i < data.length; i += 100) await sb.storage.from('invoices').remove(data.slice(i, i + 100).map(r => r.file_path).filter(Boolean));
+  for (let i = 0; i < data.length; i += 200) {
+    const r = await sb.from('invoices').delete().in('id', data.slice(i, i + 200).map(x => x.id));
+    if (r.error) throw r.error;
+  }
+  return data.length;
+}
 export async function uploadInvoice(file, meta) {
   const id = uid();
   if (!sb) {
