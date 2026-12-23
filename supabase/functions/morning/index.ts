@@ -10,7 +10,7 @@
 //   { action: 'create', doc }                    -> { id, number, url }  the quote is created (and emailed if the client has an email)
 //
 // TO VERIFY against Morning's API reference before going live (not checked from here):
-//   base URLs, POST /account/token -> { token }, POST /documents/preview -> { file },
+//   POST /documents/preview -> { file },
 //   POST /documents -> { id, number, url }, document type 10 = price quote, and the vatType codes.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
@@ -18,11 +18,26 @@ const API = { live: 'https://api.greeninvoice.co.il/api/v1', sandbox: 'https://s
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-async function morningToken(base: string, id: string, secret: string) {
-  const r = await fetch(`${base}/account/token`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, secret }) });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok || !d.token) throw new Error(d.errorMessage || 'מורנינג לא אישר את המפתחות');
-  return d.token as string;
+// Morning's sign-in for API keys. Newer keys use OAuth client credentials on Morning's IdP host;
+// keys from before that use the older /account/token on the API host. Try the newer one first, then the older one,
+// and report what Morning said so a failure can be understood.
+const IDP = { live: 'https://api.morning.co/idp/v1/oauth/token', sandbox: 'https://api.sandbox.morning.dev/idp/v1/oauth/token' };
+const why = (d: any) => d?.error_description || d?.errorMessage || d?.message || d?.description || d?.error || '';
+async function tryPost(url: string, body: unknown) {
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, d };
+  } catch (e) { return { ok: false, status: 0, d: { message: String((e as Error)?.message || e) } }; }
+}
+async function morningToken(sandbox: boolean, id: string, secret: string) {
+  const env = sandbox ? 'sandbox' : 'live';
+  const a = await tryPost(IDP[env], { grant_type: 'client_credentials', client_id: id, client_secret: secret });
+  if (a.ok && a.d.accessToken) return a.d.accessToken as string;
+  const b = await tryPost(`${API[env]}/account/token`, { id, secret });
+  if (b.ok && b.d.token) return b.d.token as string;
+  throw new Error(`מורנינג לא אישר את המפתחות (${sandbox ? 'סביבת בדיקות' : 'חשבון רגיל'}). ` +
+    `חדש: ${a.status || 'אין חיבור'} ${why(a.d)} · ישן: ${b.status || 'אין חיבור'} ${why(b.d)}`.trim());
 }
 
 // Only the fields the app sends; anything else in the request is dropped.
@@ -51,9 +66,8 @@ Deno.serve(async req => {
     const body = await req.json();
 
     if (body.action === 'save_keys') {
-      const base = body.sandbox ? API.sandbox : API.live;
-      await morningToken(base, body.id, body.secret);
-      const { error } = await admin.from('morning_keys').upsert({ owner: user.id, key_id: body.id, key_secret: body.secret, sandbox: !!body.sandbox });
+      await morningToken(!!body.sandbox, String(body.id || '').trim(), String(body.secret || '').trim());
+      const { error } = await admin.from('morning_keys').upsert({ owner: user.id, key_id: String(body.id || '').trim(), key_secret: String(body.secret || '').trim(), sandbox: !!body.sandbox });
       if (error) throw error;
       return json({ connected: true, sandbox: !!body.sandbox });
     }
@@ -63,7 +77,7 @@ Deno.serve(async req => {
     if (!keys) return json({ error: 'מורנינג לא מחובר. מחברים בהגדרות.' }, 400);
 
     const base = keys.sandbox ? API.sandbox : API.live;
-    const token = await morningToken(base, keys.key_id, keys.key_secret);
+    const token = await morningToken(!!keys.sandbox, keys.key_id, keys.key_secret);
     const path = body.action === 'preview' ? '/documents/preview' : body.action === 'create' ? '/documents' : null;
     if (!path) return json({ error: 'unknown action' }, 400);
     const r = await fetch(`${base}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(cleanDoc(body.doc)) });
