@@ -3,7 +3,8 @@ import { zipSync } from 'fflate';
 import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
-import { today, parseDay, money, waLink, framed } from '../util.js';
+import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic } from '../util.js';
+import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 const monthName = m => { const [y, n] = m.split('-'); return `${MONTHS[+n - 1]} ${y}`; };
@@ -22,6 +23,8 @@ export default function Invoices({ profile }) {
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState('');
   const [howTo, setHowTo] = useState(false);
+  const [by, setBy] = useState('month');         // month | sender | topic
+  const [openGroup, setOpenGroup] = useState(null);
   const [wa, setWa] = useState(''); // WhatsApp link after the ZIP was downloaded
   const fileRef = useRef();
   const load = useCallback(() => Promise.all([store.listInvoices(), store.sentMonths()]).then(([l, s]) => { setList(l); setSent(s); }).catch(e => toast(e.message)), []); // eslint-disable-line
@@ -110,25 +113,54 @@ export default function Invoices({ profile }) {
           <button className="pri" disabled={!!busy} onClick={() => sendMonth(due)}>📲 שליחה אליי בוואטסאפ</button>
         </div>}
         <div className="card inbox">
-          <h2 style={{ marginTop: 0 }}>📧 משיכה מהמייל</h2>
-          {addr ? <>
-            <p className="muted small" style={{ margin: '4px 0' }}>כל מייל עם חשבונית PDF שיגיע לכתובת הזו ייכנס לכאן לבד, ימוספר לפי תאריך החשבונית וישויך לחודש שלו:</p>
-            <div className="linkbox"><code dir="ltr">{addr}</code></div>
-            <div className="row-gap"><button onClick={() => copy(addr, toast)}>העתקת הכתובת</button><button className="ghost" onClick={() => setHowTo(!howTo)} aria-expanded={howTo}>איך מעבירים אוטומטית מג׳ימייל?</button></div>
-          </> : <p className="muted small" style={{ margin: '4px 0' }}>
-            {store.mode === 'local' ? 'במצב הדגמה אין כתובת אמיתית. החשבוניות כאן הן דוגמאות, כאילו הגיעו מהמייל.' : 'כתובת ההעברה עוד לא הוגדרה בשרת (ראו README).'}
-            {' '}<button className="linklike" onClick={() => setHowTo(!howTo)} aria-expanded={howTo}>איך זה יעבוד?</button></p>}
-          {howTo && <ol className="howto small">
-            <li>בג׳ימייל: הגדרות ← העברה ו-POP/IMAP ← הוספת כתובת להעברה, ומדביקים את הכתובת. מאשרים את הקוד שיופיע כאן כחשבונית.</li>
-            <li>יוצרים מסנן: בשדה "מכיל את המילים" כותבים <b>חשבונית</b> (או את הספקים), מסמנים "יש קובץ מצורף", ובוחרים "העברה אל" הכתובת.</li>
-            <li>מעכשיו כל חשבונית מגיעה לכאן לבד. אפשר גם להעביר מייל ידנית.</li>
-          </ol>}
+          <h2 style={{ marginTop: 0 }}>📧 משיכה מה-Gmail</h2>
+          <GmailSetup profile={profile} />
+          {addr && <>
+            <button className="linklike small" onClick={() => setHowTo(!howTo)} aria-expanded={howTo}>או: כתובת להעברת מיילים</button>
+            {howTo && <><div className="linkbox"><code dir="ltr">{addr}</code></div><button onClick={() => copy(addr, toast)}>העתקת הכתובת</button></>}
+          </>}
           <input ref={fileRef} type="file" accept="application/pdf,.pdf" multiple className="sr-only" id="inv-up" onChange={upload} />
           <label htmlFor="inv-up" className="btn file-btn" style={{ marginTop: 10 }}>{busy || '⬆ העלאת PDF ידנית'}</label>
         </div>
 
+        {list.length > 0 && <div className="chips" role="radiogroup" aria-label="סידור">
+          {[['month', '📅 לפי חודש'], ['sender', '🏷️ לפי שולח'], ['topic', '🗂️ לפי נושא']].map(([k, t]) =>
+            <button key={k} role="radio" aria-checked={by === k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setOpenGroup(null); }}>{t}</button>)}
+        </div>}
+        {by !== 'month' && (() => {
+          const key = x => by === 'sender' ? (x.supplier || x.fileName || 'לא ידוע') : invTopicOf(x);
+          const groups = [...list.reduce((m, x) => m.set(key(x), [...(m.get(key(x)) || []), x]), new Map())]
+            .map(([k, items]) => ({ k, items: items.slice().sort((a, b) => b.date.localeCompare(a.date)), total: items.reduce((t, x) => t + (x.amount || 0), 0) }))
+            .sort((a, b) => b.items.length - a.items.length || a.k.localeCompare(b.k));
+          return groups.map(g => {
+            const isOpen = openGroup === g.k, title = by === 'topic' ? `${invTopic(g.k)[2]} ${invTopic(g.k)[1]}` : g.k;
+            return (
+              <section className="month" key={g.k}>
+                <button className="month-head ghost" onClick={() => setOpenGroup(isOpen ? null : g.k)} aria-expanded={isOpen}>
+                  <span><b>{title}</b> <span className="muted">· {g.items.length === 1 ? 'קובץ אחד' : `${g.items.length} קבצים`}{g.total ? ` · ${money(g.total)}` : ''}</span></span>
+                  <span className="muted small">{shortDate(g.items[0].date)}</span>
+                </button>
+                {isOpen && <>
+                  {by === 'sender' && <RenameSender name={g.k} items={g.items} onDone={load} />}
+                  <ul className="inv-list">
+                    {g.items.map(x => (
+                      <li key={x.id}>
+                        <span className="no" aria-hidden="true">{by === 'sender' ? invTopic(invTopicOf(x))[2] : '📄'}</span>
+                        <button className="ghost inv-main" onClick={() => show(x)}>
+                          <b>{by === 'sender' ? (x.subject || x.fileName) : (x.supplier || x.fileName)}</b>
+                          <span className="muted small">{shortDate(x.date)}{x.amount != null ? ` · ${money(x.amount)}` : ''}{by === 'topic' && x.subject ? ` · ${x.subject}` : ''}</span>
+                        </button>
+                        <button className="ghost" onClick={() => setEdit(x)} aria-label={`עריכת ${x.supplier || x.fileName}`}>✎</button>
+                      </li>
+                    ))}
+                  </ul>
+                </>}
+              </section>
+            );
+          });
+        })()}
         {!months.length && <div className="empty">עוד אין חשבוניות. ברגע שיגיע מייל עם חשבונית, היא תופיע כאן.</div>}
-        {months.map(m => {
+        {by === 'month' && months.map(m => {
           const items = byMonth(m), total = items.reduce((t, x) => t + (x.amount || 0), 0), isOpen = open === m || (open === null && m === months[0]);
           const wasSent = sent.includes(m);
           return (
@@ -144,7 +176,7 @@ export default function Invoices({ profile }) {
                       <span className="no">{x.no}</span>
                       <button className="ghost inv-main" onClick={() => show(x)}>
                         <b>{x.supplier || x.fileName}</b>
-                        <span className="muted small">{shortDate(x.date)}{x.amount != null ? ` · ${money(x.amount)}` : ''}{!x.dateChecked ? ' · קורא תאריך…' : ''}{x.source === 'upload' ? ' · הועלה ידנית' : ''}</span>
+                        <span className="muted small">{invTopic(invTopicOf(x))[2]} {shortDate(x.date)}{x.amount != null ? ` · ${money(x.amount)}` : ''}{!x.dateChecked ? ' · קורא תאריך…' : ''}{x.source === 'upload' ? ' · הועלה ידנית' : ''}</span>
                       </button>
                       <button className="ghost" onClick={() => setEdit(x)} aria-label={`עריכת חשבונית ${x.no}`}>✎</button>
                     </li>
@@ -176,24 +208,79 @@ const Head = ({ n }) => <header className="top"><div className="bar"><div><h1>ח
 function EditInvoice({ inv, onClose, onDone }) {
   const toast = useToast();
   const [f, setF] = useState(null);
-  useEffect(() => { if (inv) setF({ date: inv.date, supplier: inv.supplier, amount: inv.amount ?? '' }); }, [inv]);
+  useEffect(() => { if (inv) setF({ date: inv.date, supplier: inv.supplier, amount: inv.amount ?? '', topic: invTopicOf(inv) }); }, [inv]);
   if (!inv || !f) return <Sheet open={false} onClose={onClose} />;
   const save = async e => {
     e.preventDefault();
-    try { await store.saveInvoice({ id: inv.id, date: f.date, dateChecked: true, supplier: f.supplier.trim(), amount: f.amount === '' ? null : Number(f.amount) }); onClose(); onDone(); toast('נשמר'); }
+    try { await store.saveInvoice({ id: inv.id, date: f.date, dateChecked: true, supplier: f.supplier.trim(), amount: f.amount === '' ? null : Number(f.amount), topic: f.topic }); onClose(); onDone(); toast('נשמר'); }
     catch (x) { toast(x.message || 'השמירה נכשלה'); }
   };
   const remove = async () => { try { await store.deleteInvoice(inv); onClose(); onDone(); toast('החשבונית נמחקה'); } catch (x) { toast(x.message); } };
   return (
     <Sheet open onClose={onClose} label="עריכת חשבונית">
       <form onSubmit={save}>
-        <h3>עריכת חשבונית</h3>
+        <h3>עריכה</h3>
         <label htmlFor="iv-date">תאריך החשבונית</label><input id="iv-date" type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} required />
-        <label htmlFor="iv-sup">ספק</label><input id="iv-sup" value={f.supplier} onChange={e => setF({ ...f, supplier: e.target.value })} />
+        {inv.subject && <p className="muted small" style={{ margin: '6px 0 0' }}>נושא המייל: {inv.subject}</p>}
+        <label htmlFor="iv-sup">שולח / ספק</label><input id="iv-sup" value={f.supplier} onChange={e => setF({ ...f, supplier: e.target.value })} />
+        <label htmlFor="iv-topic">נושא</label>
+        <select id="iv-topic" value={f.topic} onChange={e => setF({ ...f, topic: e.target.value })}>{INV_TOPICS.map(([k, t, ic]) => <option key={k} value={k}>{ic} {t}</option>)}</select>
         <label htmlFor="iv-amt">סכום (₪)</label><input id="iv-amt" inputMode="decimal" dir="ltr" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} />
         <p className="muted small">שינוי התאריך מעביר את החשבונית לחודש הנכון ומעדכן את המספור.</p>
         <div className="row-gap"><button className="pri">שמירה</button><button type="button" className="danger" onClick={remove}>מחיקה</button><button type="button" onClick={onClose}>ביטול</button></div>
       </form>
     </Sheet>
+  );
+}
+
+// One name for a sender that arrives under several names (or a clearer one): renames all their files at once.
+function RenameSender({ name, items, onDone }) {
+  const toast = useToast();
+  const [v, setV] = useState(null);
+  if (v === null) return <button className="linklike small" style={{ margin: '0 0 6px' }} onClick={() => setV(name)}>שינוי שם השולח בכל הקבצים</button>;
+  const save = async e => {
+    e.preventDefault(); const n = v.trim(); if (!n || n === name) { setV(null); return; }
+    try { for (const x of items) await store.saveInvoice({ id: x.id, supplier: n }); toast(`עודכן ל"${n}"`); setV(null); onDone(); }
+    catch (x) { toast(x.message || 'השמירה נכשלה'); }
+  };
+  return (
+    <form className="rename" onSubmit={save}>
+      <label htmlFor={`rn-${name}`} className="sr-only">שם חדש</label>
+      <input id={`rn-${name}`} value={v} onChange={e => setV(e.target.value)} autoFocus />
+      <button className="pri">שמירה</button><button type="button" className="ghost" onClick={() => setV(null)}>ביטול</button>
+    </form>
+  );
+}
+
+// Step by step: the owner's own Google Apps Script reads Gmail (read-only) and sends the PDFs here.
+function GmailSetup({ profile }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
+  const token = profile?.inboxToken || (store.mode === 'local' ? 'demo-key-0000000000000000' : '');
+  let code = gmailScript(store.importUrl(), token);
+  if (all) code = code.replace(GMAIL_QUERY, 'has:attachment filename:pdf');
+  return (
+    <>
+      <p className="muted small" style={{ margin: '4px 0' }}>סקריפט קטן בתוך חשבון ה-Google שלך קורא את המיילים (קריאה בלבד), מוצא קבצי PDF ומכניס אותם לכאן, כל שעה. בפעם הראשונה הוא מושך גם את כל הישנים. הכול מסודר לפי חודש, לפי שולח ולפי נושא.</p>
+      {store.mode === 'local' && <p className="demo-note">מצב הדגמה: הקבצים כאן הם דוגמאות. באתר האמיתי הסקריפט מכיל את המפתח הפרטי שלך.</p>}
+      {!token && <p className="err">חסר מפתח פרטי בפרופיל. מריצים שוב את schema.sql ב-Supabase ומרעננים.</p>}
+      <button className={open ? '' : 'pri'} onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'הסתרת ההוראות' : 'חיבור ה-Gmail שלי'}</button>
+      {open && token && <ol className="howto small">
+        <li>מה למשוך:
+          <div className="seg" role="radiogroup" style={{ marginTop: 6 }}>
+            <label><input type="radio" name="gq" checked={!all} onChange={() => setAll(false)} />רק חשבוניות וקבלות</label>
+            <label><input type="radio" name="gq" checked={all} onChange={() => setAll(true)} />כל קבצי ה-PDF</label>
+          </div></li>
+        <li>פותחים את <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> כשמחוברים לחשבון ה-Gmail שלך. נפתח פרויקט חדש.</li>
+        <li>בקובץ <b dir="ltr">Code.gs</b> מוחקים הכול ומדביקים את הקוד:
+          <div className="row-gap" style={{ marginTop: 6 }}><button type="button" className="pri" onClick={() => copy(code, toast)}>העתקת הקוד</button></div></li>
+        <li>כדי שהגישה תהיה לקריאה בלבד: ⚙️ <b>Project Settings</b> ← מסמנים <b dir="ltr">Show "appsscript.json" manifest file in editor</b>. חוזרים לעורך, פותחים את <b dir="ltr">appsscript.json</b>, מוחקים הכול ומדביקים:
+          <div className="row-gap" style={{ marginTop: 6 }}><button type="button" onClick={() => copy(gmailManifest, toast)}>העתקת ההגדרות</button></div></li>
+        <li>שומרים (💾), בוחרים למעלה את הפונקציה <b dir="ltr">setup</b> ולוחצים <b dir="ltr">Run</b>.</li>
+        <li>Google יבקש אישור: <b dir="ltr">Review permissions</b> ← בוחרים את החשבון. אם מופיע "Google hasn’t verified this app", זה בגלל שזה סקריפט שלך: <b dir="ltr">Advanced</b> ← <b dir="ltr">Go to … (unsafe)</b> ← <b dir="ltr">Allow</b>. ההרשאות: קריאת מיילים, שליחה למערכת והרצה מתוזמנת.</li>
+        <li>זהו. בתחתית מופיע כמה קבצים נכנסו. אם יש הרבה מיילים, ההמשך נמשך לבד בכל שעה.</li>
+      </ol>}
+    </>
   );
 }

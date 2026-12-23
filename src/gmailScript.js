@@ -1,0 +1,68 @@
+// The Google Apps Script the owner pastes into script.google.com, inside their own Google account.
+// It only reads Gmail (the manifest limits it to gmail.readonly), finds emails with invoice PDFs and sends each PDF
+// to the 'invoices-import' function with the owner's private key. Runs every hour; the first run also takes old mail.
+
+export const GMAIL_QUERY = 'has:attachment filename:pdf (חשבונית OR "חשבונית מס" OR קבלה OR "חשבון עסקה" OR invoice OR receipt)';
+
+export const gmailScript = (url, token) => `// MOR ELECTRIC: משיכת חשבוניות מה-Gmail למערכת. קריאה בלבד: הסקריפט לא שולח, לא מוחק ולא משנה שום מייל.
+const URL_ = '${url}';
+const TOKEN_ = '${token}'; // המפתח הפרטי שלך. לא לשתף.
+// אילו מיילים נחשבים חשבוניות. אפשר להוסיף שמות של ספקים, למשל: OR from:bezeq.co.il
+const QUERY_ = '${GMAIL_QUERY.replace(/'/g, "\\'")}';
+
+// מריצים פעם אחת: מתזמן ריצה כל שעה ומושך את כל החשבוניות הקיימות.
+function setup() {
+  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('importInvoices').timeBased().everyHours(1).create();
+  importInvoices();
+}
+
+function importInvoices() {
+  const props = PropertiesService.getScriptProperties();
+  const since = props.getProperty('since');
+  let start = Number(props.getProperty('start') || 0);
+  const q = QUERY_ + (since ? ' after:' + since : '');
+  const began = Date.now();
+  let saved = 0, dup = 0, failed = 0;
+  while (Date.now() - began < 4.5 * 60 * 1000) { // Google stops a run after 6 minutes; the rest continues next hour
+    const threads = GmailApp.search(q, start, 20);
+    if (!threads.length) {
+      props.setProperty('since', Utilities.formatDate(new Date(Date.now() - 3 * 864e5), 'UTC', 'yyyy/MM/dd'));
+      props.deleteProperty('start');
+      break;
+    }
+    threads.forEach(t => t.getMessages().forEach(m => {
+      m.getAttachments({ includeInlineImages: false }).forEach((a, i) => {
+        if (!/pdf/i.test(a.getContentType()) && !/\\.pdf$/i.test(a.getName())) return;
+        const from = m.getFrom();
+        const res = UrlFetchApp.fetch(URL_, {
+          method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+          payload: JSON.stringify({
+            token: TOKEN_, messageId: m.getId(), index: i, from: from,
+            fromName: ((from.match(/^\\s*"?([^"<]*?)"?\\s*</) || [])[1] || '').trim(),
+            subject: m.getSubject(), date: m.getDate().toISOString(), fileName: a.getName(),
+            data: Utilities.base64Encode(a.getBytes()),
+          }),
+        });
+        let b = {}; try { b = JSON.parse(res.getContentText() || '{}'); } catch (e) {}
+        if (b.saved) saved++; else if (b.duplicate) dup++; else { failed++; console.log(res.getResponseCode() + ' ' + res.getContentText()); }
+      });
+    }));
+    start += threads.length;
+    props.setProperty('start', String(start));
+  }
+  console.log('חשבוניות חדשות: ' + saved + ' · כבר היו במערכת: ' + dup + (failed ? ' · נכשלו: ' + failed : ''));
+}
+`;
+
+// Limits the script to reading Gmail (plus calling the system and running on a schedule).
+export const gmailManifest = `{
+  "timeZone": "Asia/Jerusalem",
+  "runtimeVersion": "V8",
+  "exceptionLogging": "STACKDRIVER",
+  "oauthScopes": [
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/script.external_request",
+    "https://www.googleapis.com/auth/script.scriptapp"
+  ]
+}`;

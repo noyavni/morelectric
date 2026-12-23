@@ -115,3 +115,17 @@ export function guessCategory(text) {
 export const categoryOf = j => j.category || guessCategory(`${j.title || ''} ${j.note || ''}`);
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 export const slugify = s => (s || '').trim().toLowerCase().replace(/[^a-z0-9֐-׿]+/g, '-').replace(/^-|-$/g, '') || uid();
+
+// Topics for invoices and other PDFs from the email: guessed from the sender, subject and file name; can be changed by hand.
+export const INV_TOPICS = [
+  ['materials', 'ציוד וחומרים', '🧰', /חשמל|כבל|ציוד|חומר|כלים|תאור|אלקטר|ברגים|electric|supply|tools|hardware/i],
+  ['vehicle', 'רכב ודלק', '🚐', /דלק|פז|סונול|דור אלון|delek|sonol|paz|ten |רכב|מוסך|ליסינג|leasing|כביש 6|חניה|parking|פנגו|pango|cellopark|צמיג/i],
+  ['phone', 'טלפון ואינטרנט', '📱', /בזק|פרטנר|סלקום|הוט|hot|partner|cellcom|bezeq|גולן|golan|פלאפון|pelephone|019|012|אינטרנט|internet|סלולר/i],
+  ['insurance', 'ביטוח', '🛡️', /ביטוח|insurance|הראל|מגדל|כלל |הפניקס|מנורה|איילון|harel|migdal|phoenix/i],
+  ['software', 'תוכנות ומנויים', '💻', /google|microsoft|apple|adobe|zoom|canva|מנוי|subscription|morning|חשבונית ירוקה|greeninvoice|icount|wix|supabase|openai|anthropic/i],
+  ['tax', 'מיסים ורשויות', '🏛️', /מע"?מ|מס הכנסה|ביטוח לאומי|עירי|ארנונה|רשות|אגרה|קנס/i],
+  ['bank', 'בנק ותשלומים', '🏦', /בנק|bank|אשראי|ויזה|visa|ישראכרט|isracard|מקס|max|paypal|ביט|bit |תשלום/i],
+  ['other', 'אחר', '📄', null],
+];
+export const invTopicOf = x => x.topic || (INV_TOPICS.find(t => t[3] && t[3].test(`${x.supplier || ''} ${x.subject || ''} ${x.fileName || ''}`)) || INV_TOPICS.at(-1))[0];
+export const invTopic = k => INV_TOPICS.find(t => t[0] === k) || INV_TOPICS.at(-1);

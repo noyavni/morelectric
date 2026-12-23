@@ -75,3 +75,11 @@ supabase secrets set INBOUND_KEY=<טקסט אקראי ארוך>
    ב-Edge Functions ← Secrets מוסיפים `WA_VERIFY_TOKEN` (מילה סודית שתבחרו) ו-`WA_APP_SECRET` (App secret מהגדרות האפליקציה ב-Meta).
 5. **אישורי קריאה:** באפליקציה ב-Meta ← WhatsApp ← Configuration ← Webhook: בכתובת שמים `https://<project>.supabase.co/functions/v1/whatsapp`, וב-Verify token את אותה מילה מ-`WA_VERIFY_TOKEN`. לוחצים Verify and save ומסמנים את השדה `messages`.
 6. **חיבור:** במערכת ← הגדרות ← וואטסאפ אוטומטי מדביקים את Phone number ID ואת הטוקן ולוחצים "חיבור ובדיקה".
+
+## חשבוניות וקבצי PDF מה-Gmail (סקריפט בחשבון שלך, קריאה בלבד)
+
+1. ב-Supabase ← Edge Functions יוצרים פונקציה בשם `invoices-import` עם הקוד מ-`supabase/functions/invoices-import/index.ts`, ומכבים בה את **Verify JWT**.
+2. מריצים שוב את `supabase/schema.sql`.
+3. במערכת ← חשבוניות ← "חיבור ה-Gmail שלי" יש סקריפט מוכן עם המפתח הפרטי שלך, וההוראות להדבקה ב-script.google.com.
+   ההגדרות (`appsscript.json`) מגבילות את הסקריפט לקריאת מיילים בלבד.
+4. הקבצים נכנסים כל שעה, בלי כפילויות, ומסודרים לפי חודש, לפי שולח ולפי נושא. אפשר לתקן שולח או נושא ידנית.

@@ -228,3 +228,5 @@ label.inline input{width:auto;min-height:0;margin:0;accent-color:var(--copper)}
 .tr-steps li.on{color:var(--ink)}
 .tr-steps li.on::before{content:'● ';color:var(--yel)}
 .tr-answers{margin-bottom:12px}
+.rename{display:flex;gap:6px;align-items:center;margin:0 0 8px}
+.rename input{margin:0;flex:1}

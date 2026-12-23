@@ -94,6 +94,12 @@ create table if not exists invoices (
   received_at timestamptz default now()
 );
 create index if not exists invoices_owner_date on invoices (owner, invoice_date);
+-- Invoices pulled from Gmail by the owner's own Apps Script: one row per attachment, never twice.
+alter table invoices add column if not exists source_key text;
+alter table invoices add column if not exists topic text;  -- set by hand; otherwise the app guesses it from the sender and subject
+create unique index if not exists invoices_source_key on invoices (owner, source_key) where source_key is not null;
+alter table invoices drop constraint if exists invoices_source_check;
+alter table invoices add constraint invoices_source_check check (source in ('email','upload','gmail'));
 create table if not exists invoice_months (  -- months already sent to the accountant
   owner uuid not null references profiles on delete cascade,
   month text not null,  -- 'YYYY-MM'
