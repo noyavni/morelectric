@@ -275,7 +275,10 @@ function GmailSetup({ profile }) {
     setOpen(!open); setErr('');
     if (!token) { try { setToken(await store.ensureInboxToken()); } catch (e) { setErr(e.message || 'לא הצלחנו להכין מפתח'); } }
   };
-  let code = gmailScript(store.importUrl(), token, fromYear);
+  const [fnUrl, setFnUrl] = useState(() => localStorage.getItem('gmail-fn-url') || '');
+  const urlOk = !fnUrl || /^https:\/\/[a-z0-9]+\.supabase\.co\/functions\/v1\/[\w-]+\/?$/.test(fnUrl.trim());
+  const setUrl = v => { setFnUrl(v); localStorage.setItem('gmail-fn-url', v.trim()); };
+  let code = gmailScript(fnUrl.trim() && urlOk ? fnUrl.trim().replace(/\/$/, '') : store.importUrl(), token, fromYear);
   if (all) code = code.replace(GMAIL_QUERY, 'has:attachment filename:pdf');
   return (
     <>
@@ -294,6 +297,10 @@ function GmailSetup({ profile }) {
           <select id="gq-year" value={fromYear} onChange={e => setFromYear(Number(e.target.value))}>
             {Array.from({ length: 8 }, (_, i) => new Date().getFullYear() - i).map(y => <option key={y} value={y}>{y} והלאה</option>)}
           </select></li>
+        <li>כתובת הפונקציה: ב-Supabase ← Edge Functions, בשורה של invoices-import לוחצים 📋 ליד הכתובת (URL) ומדביקים כאן:
+          <input id="gq-url" dir="ltr" placeholder={store.importUrl()} value={fnUrl} onChange={e => setUrl(e.target.value)} style={{ marginTop: 6 }} aria-invalid={!urlOk} />
+          {!urlOk && <span className="err">זו לא כתובת של פונקציה ב-Supabase. היא צריכה להתחיל ב-https:// ולהכיל /functions/v1/</span>}
+          {fnUrl && urlOk && <span className="muted"> ✓ הכתובת תיכנס לקוד לבד, לא צריך לשנות כלום בקוד.</span>}</li>
         <li>פותחים את <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> כשמחוברים לחשבון ה-Gmail שלך. נפתח פרויקט חדש.</li>
         <li>בקובץ <b dir="ltr">Code.gs</b> מוחקים הכול ומדביקים את הקוד:
           <div className="row-gap" style={{ marginTop: 6 }}><button type="button" className="pri" onClick={() => copy(code, toast)}>העתקת הקוד</button></div></li>
