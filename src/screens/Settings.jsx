@@ -84,7 +84,7 @@ export default function Settings({ profile, setProfile, onSaved, onboarding }) {
               ? <><p className="muted">מצב הדגמה. כדי שלקוחות מבחוץ יוכלו לקבוע תור, צריך לחבר שרת (Supabase).</p>
                 <div className="row-gap"><button onClick={() => { store.addDemoRequests(10); toast('נוספו 10 בקשות לדוגמה'); }}>הוספת 10 בקשות לדוגמה</button>
                 <button onClick={() => { store.resetDemo(); location.reload(); }}>איפוס נתוני הדגמה</button></div></>
-              : <button onClick={() => store.signOut()}>התנתקות</button>}
+              : <><PasswordChange /><button style={{ marginTop: 12 }} onClick={() => store.signOut()}>התנתקות</button></>}
             {profile?.phone && <p className="small muted" style={{ marginTop: 16 }}>בדיקה: <a href={waLink(profile.phone, 'בדיקה')} target="_blank" rel="noopener">שליחת הודעת וואטסאפ לעצמי</a></p>}
           </aside>}
         </div>
@@ -122,6 +122,28 @@ export function Colleagues({ list, onChange }) {
 }
 
 // Connecting Morning (Green Invoice): the API key is sent once to the server and never shown again.
+function PasswordChange() {
+  const toast = useToast();
+  const [pw, setPw] = useState('');
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const save = async e => {
+    e.preventDefault(); setBusy(true); setErr('');
+    try { await store.changePassword(pw); setPw(''); toast('הסיסמה עודכנה'); } catch (x) { setErr(x.message || 'העדכון נכשל'); }
+    setBusy(false);
+  };
+  return (
+    <form onSubmit={save}>
+      <label htmlFor="new-pw">סיסמה חדשה לכניסה</label>
+      <input id="new-pw" type={show ? 'text' : 'password'} dir="ltr" autoComplete="new-password" minLength={6} required value={pw} onChange={e => setPw(e.target.value)} />
+      <label className="inline" style={{ marginTop: 6 }}><input type="checkbox" checked={show} onChange={e => setShow(e.target.checked)} />הצגת הסיסמה</label>
+      <p className="err" role="alert">{err}</p>
+      <button className="pri" disabled={busy}>שמירת סיסמה</button>
+    </form>
+  );
+}
+
 function MorningConnect() {
   const toast = useToast();
   const [st, setSt] = useState(null);

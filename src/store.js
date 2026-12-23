@@ -129,6 +129,10 @@ export async function signInPassword(email, password) {
   const { error } = await sb.auth.signInWithPassword({ email, password });
   if (error) throw new Error(/invalid/i.test(error.message) ? 'האימייל או הסיסמה לא נכונים' : error.message);
 }
+export async function changePassword(password) {
+  const { error } = await sb.auth.updateUser({ password });
+  if (error) throw new Error(/at least|short|weak/i.test(error.message) ? 'הסיסמה קצרה מדי: לפחות 6 תווים' : /different/i.test(error.message) ? 'זו כבר הסיסמה הנוכחית' : error.message);
+}
 export async function signOut() { if (sb) await sb.auth.signOut(); }
 
 // ---------- owner: profile ----------
