@@ -8,7 +8,7 @@ const H = Array.from({ length: 17 }, (_, i) => i + 6); // 6:00 - 22:00
 
 export const bookingUrl = slug => `${location.origin}${location.pathname}#/book/${encodeURIComponent(slug)}`;
 
-export default function Settings({ profile, setProfile, onSaved, onboarding }) {
+export default function Settings({ profile, setProfile, onSaved, onboarding, reload }) {
   const toast = useToast();
   const [f, setF] = useState(() => ({ name: '', trade: 'חשמלאי', phone: '', slug: '', colleagues: [], ...(profile || {}), hours: { ...DEFAULT_HOURS, ...(profile?.hours || {}) } }));
   const [err, setErr] = useState('');
@@ -82,9 +82,9 @@ export default function Settings({ profile, setProfile, onSaved, onboarding }) {
             <h2 style={{ marginTop: 28 }}>חשבון</h2>
             {store.mode === 'local'
               ? <><p className="muted">מצב הדגמה. כדי שלקוחות מבחוץ יוכלו לקבוע תור, צריך לחבר שרת (Supabase).</p>
-                <div className="row-gap"><button onClick={() => { store.addDemoRequests(10); toast('נוספו 10 בקשות לדוגמה'); }}>הוספת 10 בקשות לדוגמה</button>
+                <div className="row-gap"><button onClick={() => store.addDemoRequests(10).then(() => { reload?.(); toast('נוספו 10 בקשות לדוגמה'); })}>הוספת 10 בקשות לדוגמה</button>
                 <button onClick={() => { store.resetDemo(); location.reload(); }}>איפוס נתוני הדגמה</button></div></>
-              : <><PasswordChange /><button style={{ marginTop: 12 }} onClick={() => store.signOut()}>התנתקות</button></>}
+              : <><DemoRequests reload={reload} /><PasswordChange /><button style={{ marginTop: 12 }} onClick={() => store.signOut()}>התנתקות</button></>}
             {profile?.phone && <p className="small muted" style={{ marginTop: 16 }}>בדיקה: <a href={waLink(profile.phone, 'בדיקה')} target="_blank" rel="noopener">שליחת הודעת וואטסאפ לעצמי</a></p>}
           </aside>}
         </div>
@@ -122,6 +122,24 @@ export function Colleagues({ list, onChange }) {
 }
 
 // Connecting Morning (Green Invoice): the API key is sent once to the server and never shown again.
+// Sample requests in the real system, to try approvals and Morning documents. Marked in the note; decline them when done.
+function DemoRequests({ reload }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const add = async () => {
+    setBusy(true);
+    try { const n = await store.addDemoRequests(5); reload?.(); toast(n ? `נוספו ${n} בקשות לדוגמה. הן מחכות בלשונית בקשות` : 'אין שעות פנויות בשבועיים הקרובים'); }
+    catch (e) { toast(e.message || 'ההוספה נכשלה'); }
+    setBusy(false);
+  };
+  return (
+    <div style={{ marginBottom: 18 }}>
+      <p className="muted small" style={{ margin: '0 0 6px' }}>לבדיקה: בקשות של לקוחות לא אמיתיים, בלי אימייל, עם הסימון "בקשה לדוגמה". בסיום דוחים אותן.</p>
+      <button disabled={busy} onClick={add}>{busy ? 'מוסיף…' : 'הוספת 5 בקשות לדוגמה'}</button>
+    </div>
+  );
+}
+
 function PasswordChange() {
   const toast = useToast();
   const [pw, setPw] = useState('');

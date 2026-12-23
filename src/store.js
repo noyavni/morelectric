@@ -257,7 +257,17 @@ export async function attachmentUrl(a) {
   else { const { data, error } = await sb.storage.from('attachments').createSignedUrl(a.path, 3600); if (error) throw error; url = data.signedUrl; setTimeout(() => urlCache.delete(a.path), 50 * 60 * 1000); }
   urlCache.set(a.path, url); return url;
 }
-export function addDemoRequests(n = 10) { if (!sb) { addSamples(local, n); saveLocal(); } }
+// Random sample requests (no emails, so Morning never mails a stranger). In the real system they are saved
+// like client requests, at free hours in the next two weeks; decline them when done.
+export async function addDemoRequests(n = 10) {
+  if (!sb) { const before = local.jobs.length; addSamples(local, n); saveLocal(); return local.jobs.length - before; }
+  const [profile, jobs] = await Promise.all([getProfile(), listJobs()]);
+  const data = { profile, jobs: jobs.slice() }, before = data.jobs.length;
+  addSamples(data, n);
+  const fresh = data.jobs.slice(before);
+  for (const { id, ...j } of fresh) await saveJob({ ...j, note: `${j.note} (בקשה לדוגמה)` });
+  return fresh.length;
+}
 export function resetDemo() { if (!sb) { localStorage.removeItem(LS); local = loadLocal(); saveLocal(); } }
 
 // Block whole days: fills every free working hour of each day with a block. Booked jobs stay as they are.

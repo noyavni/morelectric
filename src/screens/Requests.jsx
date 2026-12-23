@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import * as store from '../store.js';
-import { MessageSheet, useToast, Attachments, Sheet } from '../components.jsx';
+import { MessageSheet, useToast, Attachments } from '../components.jsx';
+import MorningDoc, { MorningDocs, quoteUrl } from './MorningDoc.jsx';
 import { addDays, today, dayLabel, hh, durText, freeHours, room, overlaps, confirmText, quoteText, money, uid, phoneKey, cityOf, CATEGORIES, catName, catIcon, categoryOf } from '../util.js';
 
-export const quoteUrl = token => `${location.origin}${location.pathname}#/quote/${encodeURIComponent(token)}`;
+export { quoteUrl };
 
 export default function Requests({ profile, jobs, clients = [], reload }) {
   const [msg, setMsg] = useState(null);
@@ -38,7 +39,7 @@ export default function Requests({ profile, jobs, clients = [], reload }) {
           : <div className="empty">כשלקוח יבחר שעה בקישור שלך, הבקשה תופיע כאן.<br /><a href="#/settings">לקישור שלך</a></div>}
       </main>
       <MessageSheet msg={msg} onClose={() => setMsg(null)} />
-      <MorningQuote req={mq} profile={profile} reload={reload} onClose={() => setMq(null)} onMessage={setMsg} />
+      <MorningDoc req={mq} profile={profile} reload={reload} onClose={() => setMq(null)} onMessage={setMsg} />
     </>
   );
 }
@@ -102,6 +103,7 @@ function Request({ job, who, profile, jobs, reload, onMessage, onMorning }) {
         {job.address && <p>{job.address}</p>}
         {job.note && <p>״{job.note}״</p>}
         <Attachments list={job.attachments} />
+        <MorningDocs job={job} />
       </div>
       <div className="pick">
         <div><label htmlFor={`d-${job.id}`}>יום</label>
@@ -121,7 +123,7 @@ function Request({ job, who, profile, jobs, reload, onMessage, onMorning }) {
         <div className="quote-row">
           <QuoteState job={job} />
           <div className="row-gap" style={{ marginTop: 0 }}>
-            <button type="button" className="morning-btn" disabled={busy} onClick={() => onMorning({ job, who, price, priceNote })}>🧾 {job.morning ? 'הצעה חדשה במורנינג' : 'הצעת מחיר במורנינג'}</button>
+            <button type="button" className="morning-btn" disabled={busy} onClick={() => onMorning({ job, who, price, priceNote })}>🧾 מורנינג: הצעה / חשבונית</button>
             <button type="button" className="ghost" disabled={busy} onClick={sendQuote}>{!job.quoteStatus ? 'בלי מורנינג' : priceChanged ? 'עדכון מחיר בלי מורנינג' : 'שליחה שוב'}</button>
           </div>
         </div>
@@ -141,136 +143,4 @@ function QuoteState({ job }) {
   if (job.quoteStatus === 'declined') return <span className="qs no">הלקוח דחה את {money(job.price)}</span>;
   if (job.quoteStatus === 'sent') return <span className="qs wait">נשלחה הצעה {money(job.price)}{doc} · ממתין ללקוח</span>;
   return <span className="muted small">עוד לא נשלח מחיר</span>;
-}
-
-// Price quote through Morning (Green Invoice): details and wording are filled in from the request,
-// the owner edits, sees Morning's own preview, ticks that it was checked, and only then it is created and sent.
-const num = v => Number(String(v ?? '').replace(/[^\d.]/g, '')) || 0;
-function draftFrom({ job, who, price, priceNote }) {
-  const what = job.title || job.note || catName(categoryOf(job));
-  return {
-    client: { name: who.name || job.clientName || '', phone: job.phone || '', email: who.email || '', address: job.address || '', city: who.city || cityOf(job.address) },
-    description: `${catName(categoryOf(job))}: ${what}`.slice(0, 120),
-    rows: [{ description: what, quantity: 1, price: num(price) || '' }],
-    vatIncluded: true,
-    remarks: [`מועד מבוקש: ${dayLabel(job.day)}, ${hh(job.start)}`, job.address && `כתובת העבודה: ${job.address}`,
-      job.note && job.note !== what && `פירוט מהלקוח: ${job.note}`, priceNote && String(priceNote).trim(),
-      'ההצעה בתוקף ל-14 יום. המועד נקבע סופית לאחר אישור.'].filter(Boolean).join('\n'),
-  };
-}
-function MorningQuote({ req, profile, reload, onClose, onMessage }) {
-  const toast = useToast();
-  const [st, setSt] = useState(null);     // Morning connection
-  const [d, setD] = useState(null);       // the draft document
-  const [step, setStep] = useState('edit');
-  const [pdf, setPdf] = useState(null);
-  const [ok, setOk] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  useEffect(() => {
-    if (!req) return;
-    setD(draftFrom(req)); setStep('edit'); setPdf(null); setOk(false); setErr(''); setBusy(false); setSt(null);
-    store.morning('status').then(setSt).catch(e => setSt({ connected: false, error: e.message }));
-  }, [req]);
-  if (!req || !d) return <Sheet open={false} onClose={onClose} />;
-  const job = req.job;
-  const total = d.rows.reduce((t, r) => t + num(r.price) * (num(r.quantity) || 1), 0);
-  const setC = k => e => setD({ ...d, client: { ...d.client, [k]: e.target.value } });
-  const setRow = (i, k, v) => setD({ ...d, rows: d.rows.map((r, n) => n === i ? { ...r, [k]: v } : r) });
-  const check = () => {
-    if (!d.client.name.trim()) return 'צריך שם לקוח';
-    if (!d.rows.length || d.rows.some(r => !String(r.description).trim())) return 'כל שורה צריכה תיאור';
-    if (!total) return 'צריך מחיר';
-    if (d.client.email && !/^\S+@\S+\.\S+$/.test(d.client.email)) return 'האימייל לא תקין';
-    return '';
-  };
-  const preview = async () => {
-    const e = check(); if (e) { setErr(e); return; }
-    setErr(''); setBusy(true);
-    try { const r = await store.morning('preview', { doc: d }); setPdf(r.file || null); setStep('preview'); setOk(false); }
-    catch (x) { setErr(x.message || 'התצוגה המקדימה נכשלה'); }
-    setBusy(false);
-  };
-  const send = async () => {
-    setBusy(true); setErr('');
-    try {
-      const m = await store.morning('create', { doc: d });
-      const saved = await store.saveJob({ ...job, price: total, priceNote: d.rows.length > 1 ? d.rows.map(r => r.description).join(', ') : '', quoteStatus: 'sent',
-        quoteToken: job.quoteToken || uid(), morning: { id: m.id, number: m.number, url: m.url || '' } });
-      if (d.client.email && d.client.email !== req.who.email) {
-        const key = phoneKey(d.client.phone || job.phone);
-        await store.saveClient({ key, name: d.client.name, phone: d.client.phone || job.phone, email: d.client.email, city: req.who.city || '', address: req.who.address || '',
-          note: req.who.note || '', returning: !!req.who.returning, favorite: !!req.who.favorite }).catch(() => {});
-      }
-      reload(); onClose();
-      toast(m.demo ? `הדגמה: הצעה ${m.number} נוצרה (לא נשלחה למורנינג)` : `הצעה ${m.number} נוצרה במורנינג${d.client.email ? ' ונשלחה במייל' : ''}`);
-      onMessage({ title: `הצעת מחיר ל${d.client.name}`, text: quoteText(profile, { ...job, ...saved }, quoteUrl(saved.quoteToken)), phone: job.phone });
-    } catch (x) { setErr(x.message || 'השליחה נכשלה'); setBusy(false); }
-  };
-
-  if (st && !st.connected) return (
-    <Sheet open onClose={onClose} label="הצעת מחיר במורנינג">
-      <h3>מורנינג עוד לא מחובר</h3>
-      <p className="muted">כדי להפיק הצעות מחיר ישירות מחשבונית ירוקה (morning), מחברים פעם אחת את מפתח ה-API בהגדרות.</p>
-      {st.error && <p className="err">{st.error}</p>}
-      <div className="row-gap"><a className="btn pri" href="#/settings" onClick={onClose}>לחיבור בהגדרות</a><button className="ghost" onClick={onClose}>סגירה</button></div>
-    </Sheet>
-  );
-  return (
-    <Sheet open onClose={onClose} label="הצעת מחיר במורנינג">
-      <h3>🧾 הצעת מחיר במורנינג {step === 'preview' && '· בדיקה לפני שליחה'}</h3>
-      {st?.demo && <p className="demo-note">מצב הדגמה: שום דבר לא נשלח למורנינג. בחיבור אמיתי תופיע כאן התצוגה המקדימה של מורנינג.</p>}
-      {st?.sandbox && <p className="demo-note">סביבת הבדיקות של מורנינג: המסמכים לא אמיתיים.</p>}
-      {!st && <p className="muted">בודק חיבור…</p>}
-      {step === 'edit' ? <>
-        <fieldset className="plain"><legend>הלקוח</legend>
-          <div className="pick mq2">
-            <div><label htmlFor="mq-name">שם</label><input id="mq-name" value={d.client.name} onChange={setC('name')} /></div>
-            <div><label htmlFor="mq-phone">טלפון</label><input id="mq-phone" type="tel" dir="ltr" value={d.client.phone} onChange={setC('phone')} /></div>
-            <div><label htmlFor="mq-email">אימייל (מורנינג ישלח אליו)</label><input id="mq-email" type="email" dir="ltr" value={d.client.email} onChange={setC('email')} placeholder="לא חובה" /></div>
-            <div><label htmlFor="mq-city">עיר</label><input id="mq-city" value={d.client.city} onChange={setC('city')} /></div>
-          </div>
-          <label htmlFor="mq-addr">כתובת</label><input id="mq-addr" value={d.client.address} onChange={setC('address')} />
-        </fieldset>
-        <label htmlFor="mq-desc">כותרת ההצעה</label><input id="mq-desc" value={d.description} onChange={e => setD({ ...d, description: e.target.value })} />
-        <fieldset className="plain"><legend>פירוט</legend>
-          {d.rows.map((r, i) => (
-            <div className="mq-row" key={i}>
-              <input aria-label={`תיאור שורה ${i + 1}`} value={r.description} onChange={e => setRow(i, 'description', e.target.value)} placeholder="תיאור" />
-              <input aria-label={`כמות שורה ${i + 1}`} inputMode="decimal" dir="ltr" value={r.quantity} onChange={e => setRow(i, 'quantity', e.target.value)} />
-              <input aria-label={`מחיר שורה ${i + 1}`} inputMode="decimal" dir="ltr" value={r.price} onChange={e => setRow(i, 'price', e.target.value)} placeholder="₪" />
-              {d.rows.length > 1 && <button type="button" className="ghost" onClick={() => setD({ ...d, rows: d.rows.filter((_, n) => n !== i) })} aria-label={`הסרת שורה ${i + 1}`}>×</button>}
-            </div>
-          ))}
-          <div className="mq-foot">
-            <button type="button" className="ghost" onClick={() => setD({ ...d, rows: [...d.rows, { description: '', quantity: 1, price: '' }] })}>+ שורה</button>
-            <label className="inline"><input type="checkbox" checked={d.vatIncluded} onChange={e => setD({ ...d, vatIncluded: e.target.checked })} />המחירים כוללים מע״מ</label>
-          </div>
-          <p className="mq-total">סה״כ: <b>{money(total)}</b> {d.vatIncluded ? 'כולל מע״מ' : 'לפני מע״מ'}</p>
-        </fieldset>
-        <label htmlFor="mq-rem">הערות במסמך</label><textarea id="mq-rem" rows="4" value={d.remarks} onChange={e => setD({ ...d, remarks: e.target.value })} />
-        <p className="err" role="alert">{err}</p>
-        <div className="row-gap"><button className="pri" disabled={busy || !st?.connected} onClick={preview}>{busy ? 'מכין…' : 'תצוגה מקדימה'}</button><button type="button" onClick={onClose}>ביטול</button></div>
-      </> : <>
-        {pdf ? <iframe className="pdf" title="תצוגה מקדימה של ההצעה" src={`data:application/pdf;base64,${pdf}`} />
-          : <div className="doc-prev" aria-label="תצוגה מקדימה של ההצעה">
-            <div className="dp-head"><b>{profile.name}</b><span>הצעת מחיר</span></div>
-            <p><b>לכבוד:</b> {d.client.name}{d.client.city ? `, ${d.client.city}` : ''}<br /><span dir="ltr">{d.client.phone}</span>{d.client.email && <> · <span dir="ltr">{d.client.email}</span></>}{d.client.address && <><br />{d.client.address}</>}</p>
-            <p><b>{d.description}</b></p>
-            <table><thead><tr><th>תיאור</th><th>כמות</th><th>מחיר</th><th>סה״כ</th></tr></thead>
-              <tbody>{d.rows.map((r, i) => <tr key={i}><td>{r.description}</td><td>{num(r.quantity) || 1}</td><td>{money(num(r.price))}</td><td>{money(num(r.price) * (num(r.quantity) || 1))}</td></tr>)}</tbody></table>
-            <p className="dp-total">סה״כ לתשלום: {money(total)} {d.vatIncluded ? 'כולל מע״מ' : '+ מע״מ'}</p>
-            <p className="dp-rem">{d.remarks}</p>
-          </div>}
-        <ul className="mq-sum">
-          <li>יישלח ל: <b>{d.client.name}</b>{d.client.email ? <> · מייל מורנינג ל-<span dir="ltr">{d.client.email}</span></> : ' · בלי מייל (רק וואטסאפ)'}</li>
-          <li>סכום: <b>{money(total)}</b> {d.vatIncluded ? 'כולל מע״מ' : 'לפני מע״מ'}</li>
-          <li>אחרי השליחה תיפתח הודעת וואטסאפ ללקוח עם קישור לאישור ההצעה.</li>
-        </ul>
-        <label className="inline confirm"><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} />בדקתי את ההצעה ואני מאשר/ת לשלוח</label>
-        <p className="err" role="alert">{err}</p>
-        <div className="row-gap"><button className="pri" disabled={!ok || busy} onClick={send}>{busy ? 'שולח…' : 'אישור סופי ושליחה'}</button><button type="button" onClick={() => setStep('edit')}>חזרה לעריכה</button></div>
-      </>}
-    </Sheet>
-  );
 }

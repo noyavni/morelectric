@@ -7,7 +7,7 @@
 //   { action: 'status' }                         -> { connected, sandbox }
 //   { action: 'save_keys', id, secret, sandbox } -> checks the keys with Morning, then saves them
 //   { action: 'preview', doc }                   -> { file }  base64 PDF of the quote, nothing is created
-//   { action: 'create', doc }                    -> { id, number, url }  the quote is created (and emailed if the client has an email)
+//   { action: 'create', doc }                    -> { id, number, url }  the document is created (and emailed if the client has an email)
 //
 // TO VERIFY against Morning's API reference before going live (not checked from here):
 //   POST /documents/preview -> { file },
@@ -41,18 +41,32 @@ async function morningToken(sandbox: boolean, id: string, secret: string) {
 }
 
 // Only the fields the app sends; anything else in the request is dropped.
+// Document types: 10 price quote, 300 transaction account, 305 tax invoice, 320 tax invoice/receipt, 330 credit invoice, 400 receipt.
+// Payment types: 1 cash, 2 cheque, 3 credit card, 4 bank transfer, 10 payment app, 11 other.
+const TYPES = [10, 300, 305, 320, 330, 400];
+const PAYS = [1, 2, 3, 4, 10, 11];
 function cleanDoc(doc: any) {
   const s = (v: unknown, n = 300) => String(v ?? '').slice(0, n);
-  return {
-    type: 10, lang: 'he', currency: 'ILS',
-    vatType: doc.vatIncluded ? 1 : 0,
+  const type = TYPES.includes(Number(doc.type)) ? Number(doc.type) : 10;
+  const vat = doc.vatIncluded ? 1 : 0;
+  const out: any = {
+    type, lang: 'he', currency: 'ILS', vatType: vat,
     description: s(doc.description, 120),
     remarks: s(doc.remarks, 1500),
     client: { name: s(doc.client?.name, 80), phone: s(doc.client?.phone, 20), address: s(doc.client?.address, 160), city: s(doc.client?.city, 60),
       emails: doc.client?.email ? [s(doc.client.email, 120)] : [], add: true },
-    income: (doc.rows || []).slice(0, 20).map((r: any) => ({ description: s(r.description, 200), quantity: Number(r.quantity) || 1, price: Number(r.price) || 0,
-      currency: 'ILS', vatType: doc.vatIncluded ? 1 : 0 })),
   };
+  if (type !== 400) out.income = (doc.rows || []).slice(0, 20).map((r: any) => ({ description: s(r.description, 200), quantity: Number(r.quantity) || 1,
+    price: Number(r.price) || 0, currency: 'ILS', vatType: vat }));
+  if (type === 320 || type === 400) out.payment = (doc.payment || []).slice(0, 5).map((p: any) => {
+    const pay: any = { type: PAYS.includes(Number(p.type)) ? Number(p.type) : 11, price: Number(p.price) || 0, currency: 'ILS',
+      date: /^\d{4}-\d{2}-\d{2}$/.test(String(p.date)) ? p.date : new Date().toISOString().slice(0, 10) };
+    if (pay.type === 2 && p.chequeNum) pay.chequeNum = s(p.chequeNum, 20);
+    return pay;
+  });
+  const links = (doc.linkedDocumentIds || []).filter((id: unknown) => /^[\w-]{6,64}$/.test(String(id))).slice(0, 5);
+  if (type !== 10 && links.length) { out.linkedDocumentIds = links; out.linkType = 'link'; }
+  return out;
 }
 
 Deno.serve(async req => {

@@ -214,3 +214,6 @@ label.inline input{width:auto;min-height:0;margin:0;accent-color:var(--copper)}
 .inv-list li{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:4px 0}
 .inv-list .no{font-family:Rubik,sans-serif;font-weight:700;color:var(--copper);min-width:2ch}
 .inv-main{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:0;padding:4px 0;text-align:start}
+.mdocs{margin:8px 0 0}
+.mdocs a{color:var(--copper)}
+.doc-types{margin:4px 0 6px}

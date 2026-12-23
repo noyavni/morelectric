@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import * as store from '../store.js';
 import { Sheet, MessageSheet, useToast, Logo, copy, Attachments } from '../components.jsx';
+import MorningDoc, { MorningDocs } from './MorningDoc.jsx';
 import { Colleagues } from './Settings.jsx';
 import { DAY_NAMES, addDays, today, parseDay, dayLabel, hh, durText, hoursFor, holding, isPast, overlaps, room, freeHours, confirmText, reminderText, waLink, colleagueText, transferClientText, money, phoneKey, catIcon, categoryOf } from '../util.js';
 
@@ -11,6 +12,7 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
   const [add, setAdd] = useState(null);      // hour clicked for a new item
   const [open, setOpen] = useState(null);    // job being viewed
   const [msg, setMsg] = useState(null);
+  const [md, setMd] = useState(null); // job getting a Morning document (invoice, receipt…)
   const [blockDay, setBlockDay] = useState(false);
   const [transfer, setTransfer] = useState(null); // job being handed to a colleague
   const toast = useToast();
@@ -129,7 +131,9 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
         </div>
       </main>
       <AddSheet hour={add} day={sel} profile={profile} jobs={jobs} onClose={() => setAdd(null)} reload={reload} />
-      <JobSheet job={open} profile={profile} jobs={jobs} onClose={() => setOpen(null)} reload={reload} onMessage={setMsg} onTransfer={j => { setOpen(null); setTransfer(j); }} />
+      <JobSheet job={open} profile={profile} jobs={jobs} onClose={() => setOpen(null)} reload={reload} onMessage={setMsg} onTransfer={j => { setOpen(null); setTransfer(j); }}
+        onMorning={j => { setOpen(null); setMd({ job: j, who: clients.find(c => c.key === phoneKey(j.phone)) || {}, price: j.price, priceNote: j.priceNote, type: 320 }); }} />
+      <MorningDoc req={md} profile={profile} reload={reload} onClose={() => setMd(null)} onMessage={setMsg} />
       <TransferSheet job={transfer} profile={profile} setProfile={setProfile} onClose={() => setTransfer(null)} reload={reload} />
       <MessageSheet msg={msg} onClose={() => setMsg(null)} />
       <BlockDaysSheet open={blockDay} from={sel} profile={profile} jobs={jobs} onClose={() => setBlockDay(false)} reload={reload} />
@@ -194,7 +198,7 @@ function AddSheet({ hour, day, profile, jobs, onClose, reload }) {
   );
 }
 
-function JobSheet({ job, profile, jobs, onClose, reload, onMessage, onTransfer }) {
+function JobSheet({ job, profile, jobs, onClose, reload, onMessage, onTransfer, onMorning }) {
   const toast = useToast();
   if (!job) return <Sheet open={false} onClose={onClose} />;
   const remove = async () => {
@@ -211,8 +215,10 @@ function JobSheet({ job, profile, jobs, onClose, reload, onMessage, onTransfer }
       {job.address && <p style={{ margin: '2px 0' }}>{job.address}</p>}
       {job.note && <div className="msg">״{job.note}״</div>}
       <Attachments list={job.attachments} />
+      <MorningDocs job={job} />
       <div className="row-gap">
         {job.phone && <button className="pri" onClick={() => { onClose(); onMessage({ title: `הודעה ל${job.clientName || 'לקוח'}`, text: job.day === addDays(today(), 1) ? reminderText(profile, job) : confirmText(profile, job), phone: job.phone }); }}>הודעה ללקוח</button>}
+        {!isBlock && <button className="morning-btn" onClick={() => onMorning(job)}>🧾 חשבונית / קבלה</button>}
         {!isBlock && <button onClick={() => onTransfer(job)}>העברה לקולגה</button>}
         {job.address && <a className="btn" href={`https://waze.com/ul?q=${encodeURIComponent(job.address)}`} target="_blank" rel="noopener">ניווט</a>}
         <button className="danger" onClick={remove}>{isBlock ? 'הסרת החסימה' : 'ביטול העבודה'}</button>
