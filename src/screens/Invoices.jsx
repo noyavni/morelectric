@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
-import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, classifyDoc } from '../util.js';
+import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, classifyDoc, ruleKeys, ruleFor } from '../util.js';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -17,6 +17,8 @@ const numbered = list => list.slice().sort((a, b) => a.date.localeCompare(b.date
 export default function Invoices({ profile }) {
   const toast = useToast();
   const [raw, setList] = useState(null);
+  const [rules, setRules] = useState({});
+  const rulesRef = useRef({}); rulesRef.current = rules;
   const [kind, setKind] = useState('expense');   // expense | income
   const [sent, setSent] = useState([]);
   const [open, setOpen] = useState(null);       // month shown open
@@ -28,7 +30,7 @@ export default function Invoices({ profile }) {
   const [openGroup, setOpenGroup] = useState(null);
   const [wa, setWa] = useState(''); // WhatsApp link after the ZIP was downloaded
   const fileRef = useRef();
-  const load = useCallback(() => Promise.all([store.listInvoices(), store.sentMonths()]).then(([l, s]) => { setList(l); setSent(s); }).catch(e => toast(e.message)), []); // eslint-disable-line
+  const load = useCallback(() => Promise.all([store.listInvoices(), store.sentMonths(), store.listSupplierRules()]).then(([l, s, r]) => { setList(l); setSent(s); setRules(r); }).catch(e => toast(e.message)), []); // eslint-disable-line
   useEffect(() => { load(); }, [load]);
 
   // Read the real invoice date (and total) from PDFs that still carry the email's date.
@@ -42,7 +44,7 @@ export default function Invoices({ profile }) {
       for (const inv of todo) {
         try {
           const r = await readInvoicePdf(await store.invoiceBlob(inv), dateBounds(inv));
-          await store.saveInvoice({ id: inv.id, date: r.date || fallbackDay(inv), dateChecked: true, ...(inv.amount == null && r.amount ? { amount: r.amount } : {}), ...smartFields(inv, r.text, profile) });
+          await store.saveInvoice({ id: inv.id, date: r.date || fallbackDay(inv), dateChecked: true, ...(inv.amount == null && r.amount ? { amount: r.amount } : {}), ...smartFields(inv, r.text, profile, rulesRef.current) });
         } catch { await store.saveInvoice({ id: inv.id, dateChecked: true }).catch(() => {}); }
       }
       if (!off) load();
@@ -141,20 +143,25 @@ export default function Invoices({ profile }) {
             <button key={k} role="radio" aria-checked={by === k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setOpenGroup(null); }}>{t}</button>)}
         </div>}
         {by !== 'month' && (() => {
-          const key = x => by === 'sender' ? (x.supplier || x.fileName || 'לא ידוע') : invTopicOf(x);
+          // a supplier is one group even if its emails came under different names: grouped by ח.פ when known
+          const nameOf = {}; list.forEach(x => { if (x.taxId && x.supplier && !nameOf[x.taxId]) nameOf[x.taxId] = ruleFor(x, rules)?.name || x.supplier; });
+          const key = x => by === 'sender' ? (x.taxId ? `id:${x.taxId}` : (x.supplier || x.fileName || 'לא ידוע')) : invTopicOf(x);
           const groups = [...list.reduce((m, x) => m.set(key(x), [...(m.get(key(x)) || []), x]), new Map())]
             .map(([k, items]) => ({ k, items: items.slice().sort((a, b) => b.date.localeCompare(a.date)), total: items.reduce((t, x) => t + (x.amount || 0), 0) }))
             .sort((a, b) => b.items.length - a.items.length || a.k.localeCompare(b.k));
           return groups.map(g => {
-            const isOpen = openGroup === g.k, title = by === 'topic' ? `${invTopic(g.k)[2]} ${invTopic(g.k)[1]}` : g.k;
+            const isOpen = openGroup === g.k, isId = g.k.startsWith('id:');
+            const title = by === 'topic' ? `${invTopic(g.k)[2]} ${invTopic(g.k)[1]}` : isId ? nameOf[g.k.slice(3)] || g.items[0].supplier || 'ספק' : g.k;
+            const gRule = by === 'sender' ? ruleFor(g.items[0], rules) : null;
             return (
               <section className="month" key={g.k}>
                 <button className="month-head ghost" onClick={() => setOpenGroup(isOpen ? null : g.k)} aria-expanded={isOpen}>
-                  <span><b>{title}</b> <span className="muted">· {g.items.length === 1 ? 'קובץ אחד' : `${g.items.length} קבצים`}{g.total ? ` · ${money(g.total)}` : ''}</span></span>
+                  <span><b>{title}</b>{isId && <span className="muted small"> ח.פ {g.k.slice(3)}</span>}{gRule?.topic && <span className="muted small"> · {invTopic(gRule.topic)[2]}</span>} <span className="muted">· {g.items.length === 1 ? 'קובץ אחד' : `${g.items.length} קבצים`}{g.total ? ` · ${money(g.total)}` : ''}</span></span>
                   <span className="muted small">{shortDate(g.items[0].date)}</span>
                 </button>
                 {isOpen && <>
-                  {by === 'sender' && <RenameSender name={g.k} items={g.items} onDone={load} />}
+                  {by === 'sender' && <SupplierRule title={title} items={g.items} rule={gRule} onDone={load} />}
+                  {by === 'sender' && <RenameSender name={title} items={g.items} onDone={load} />}
                   <ul className="inv-list">
                     {g.items.map(x => (
                       <li key={x.id}>
@@ -164,9 +171,11 @@ export default function Invoices({ profile }) {
                           <span className="muted small">{shortDate(x.date)}{x.amount != null ? ` · ${money(x.amount)}` : ''}{by === 'topic' && x.subject ? ` · ${x.subject}` : ''}</span>
                         </button>
                         <button className="ghost" onClick={() => setEdit(x)} aria-label={`עריכת ${x.supplier || x.fileName}`}>✎</button>
+                        <DeleteBtn items={[x]} label={x.subject || x.supplier || x.fileName} onDone={load} />
                       </li>
                     ))}
                   </ul>
+                  <DeleteBtn items={g.items} label={title} group onDone={load} />
                 </>}
               </section>
             );
@@ -192,6 +201,7 @@ export default function Invoices({ profile }) {
                         <span className="muted small">{invTopic(invTopicOf(x))[2]} {shortDate(x.date)}{x.amount != null ? ` · ${money(x.amount)}` : ''}{!x.dateChecked ? ' · קורא תאריך…' : ''}{x.source === 'upload' ? ' · הועלה ידנית' : ''}</span>
                       </button>
                       <button className="ghost" onClick={() => setEdit(x)} aria-label={`עריכת חשבונית ${x.no}`}>✎</button>
+                      <DeleteBtn items={[x]} label={`חשבונית ${x.no}`} onDone={load} />
                     </li>
                   ))}
                 </ol>
@@ -199,6 +209,7 @@ export default function Invoices({ profile }) {
                   <button className={wasSent ? '' : 'pri'} disabled={!!busy} onClick={() => sendMonth(m)}>📲 {wasSent ? 'שליחה שוב' : 'שליחה אליי בוואטסאפ'}</button>
                   {wasSent && <button className="ghost" onClick={() => unsend(m)}>סימון כלא נשלח</button>}
                 </div>
+                <DeleteBtn items={items} label={monthName(m)} group onDone={load} />
               </>}
             </section>
           );
@@ -211,21 +222,28 @@ export default function Invoices({ profile }) {
           <div className="row-gap"><a className="btn" href={view.url} download={view.inv.fileName || 'invoice.pdf'}>הורדה</a><button className="ghost" onClick={closeView}>סגירה</button></div>
         </>}
       </Sheet>
-      <EditInvoice inv={edit} onClose={() => setEdit(null)} onDone={load} />
+      <EditInvoice inv={edit} all={raw} onClose={() => setEdit(null)} onDone={load} />
     </>
   );
 }
 
 const Head = ({ n }) => <header className="top"><div className="bar"><div><h1>חשבוניות</h1><p>{n ? (n === 1 ? 'חשבונית אחת החודש' : `${n} חשבוניות החודש`) : 'נאספות מהמייל ונשלחות לרואה החשבון כל חודש'}</p></div></div></header>;
 
-function EditInvoice({ inv, onClose, onDone }) {
+function EditInvoice({ inv, all, onClose, onDone }) {
   const toast = useToast();
   const [f, setF] = useState(null);
-  useEffect(() => { if (inv) setF({ date: inv.date, supplier: inv.supplier, amount: inv.amount ?? '', topic: invTopicOf(inv), kind: invKindOf(inv) }); }, [inv]);
+  useEffect(() => { if (inv) setF({ date: inv.date, supplier: inv.supplier, amount: inv.amount ?? '', topic: invTopicOf(inv), kind: invKindOf(inv), forAll: true }); }, [inv]);
+  const same = inv && all ? all.filter(x => x.id !== inv.id && !x.manual && ((inv.taxId && x.taxId === inv.taxId) || (x.supplier && x.supplier === inv.supplier))) : [];
   if (!inv || !f) return <Sheet open={false} onClose={onClose} />;
   const save = async e => {
     e.preventDefault();
-    try { await store.saveInvoice({ id: inv.id, date: f.date, dateChecked: true, supplier: f.supplier.trim(), amount: f.amount === '' ? null : Number(f.amount), topic: f.topic, kind: f.kind, manual: true }); onClose(); onDone(); toast('נשמר'); }
+    try { await store.saveInvoice({ id: inv.id, date: f.date, dateChecked: true, supplier: f.supplier.trim(), amount: f.amount === '' ? null : Number(f.amount), topic: f.topic, kind: f.kind, manual: true });
+      if (f.forAll) {
+        const name = f.supplier.trim();
+        await store.saveSupplierRules(ruleKeys({ taxId: inv.taxId, supplier: name }), { name, topic: f.topic, kind: f.kind }).catch(() => {});
+        for (const x of same) await store.saveInvoice({ id: x.id, topic: f.topic, kind: f.kind, ...(inv.taxId && x.taxId === inv.taxId ? { supplier: name } : {}) });
+      }
+      onClose(); onDone(); toast(f.forAll && same.length ? `נשמר, ועודכנו עוד ${same.length} קבצים של הספק` : 'נשמר'); }
     catch (x) { toast(x.message || 'השמירה נכשלה'); }
   };
   const remove = async () => { try { await store.deleteInvoice(inv); onClose(); onDone(); toast('החשבונית נמחקה'); } catch (x) { toast(x.message); } };
@@ -241,6 +259,8 @@ function EditInvoice({ inv, onClose, onDone }) {
         <label htmlFor="iv-topic">נושא</label>
         <select id="iv-topic" value={f.topic} onChange={e => setF({ ...f, topic: e.target.value })}>{INV_TOPICS.map(([k, t, ic]) => <option key={k} value={k}>{ic} {t}</option>)}</select>
         <label htmlFor="iv-amt">סכום (₪)</label><input id="iv-amt" inputMode="decimal" dir="ltr" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} />
+        {inv.taxId && <p className="muted small" style={{ margin: '6px 0 0' }}>ח.פ / ע.מ של הספק: <span dir="ltr">{inv.taxId}</span></p>}
+        <label className="check"><input type="checkbox" checked={f.forAll} onChange={e => setF({ ...f, forAll: e.target.checked })} /> לזכור את הספק: אותו נושא וסוג לכל הקבצים שלו{same.length ? ` (עוד ${same.length} עכשיו, וגם בעתיד)` : ' (גם בעתיד)'}</label>
         <p className="muted small">שינוי התאריך מעביר את החשבונית לחודש הנכון ומעדכן את המספור.</p>
         <div className="row-gap"><button className="pri">שמירה</button><button type="button" className="danger" onClick={remove}>מחיקה</button><button type="button" onClick={onClose}>ביטול</button></div>
       </form>
@@ -350,11 +370,41 @@ function CleanOld({ list, onDone }) {
 }
 
 // What the document itself says: topic, income/expense and a clearer supplier name. Never touches what was set by hand.
-function smartFields(inv, text, profile) {
+// First the supplier list (by ח.פ, then by name), then what the words in the document suggest.
+function smartFields(inv, text, profile, rules = {}) {
   if (inv.manual || !text) return {};
   const owners = [profile?.name, 'MOR ELECTRIC', 'מור אלקטריק', 'מור חשמל'].filter(Boolean);
   const c = classifyDoc(text, inv, owners);
-  return { topic: c.topic, ...(c.kind ? { kind: c.kind } : {}), ...(c.supplier ? { supplier: c.supplier } : {}) };
+  const out = { topic: c.topic, ...(c.kind ? { kind: c.kind } : {}), ...(c.supplier ? { supplier: c.supplier } : {}), ...(c.taxId ? { taxId: c.taxId } : {}) };
+  const r = ruleFor({ taxId: c.taxId || inv.taxId, supplier: c.supplier || inv.supplier }, rules);
+  if (r) { if (r.topic) out.topic = r.topic; if (r.kind) out.kind = r.kind; if (r.name) out.supplier = r.name; }
+  return out;
+}
+
+// One category for a whole supplier, remembered for its next invoices too.
+function SupplierRule({ title, items, rule, onDone }) {
+  const toast = useToast();
+  const [topic, setTopic] = useState(rule?.topic || invTopicOf(items[0]));
+  const [kind, setKind] = useState(rule?.kind || invKindOf(items[0]));
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const keys = [...new Set(items.flatMap(x => ruleKeys(x)).concat(ruleKeys({ supplier: title })))];
+      await store.saveSupplierRules(keys, { name: title, topic, kind });
+      let n = 0; for (const x of items) if (!x.manual) { await store.saveInvoice({ id: x.id, topic, kind }); n++; }
+      toast(`${title}: ${invTopic(topic)[1]} · ${n} קבצים עודכנו, וגם הבאים ימוינו כך`); onDone();
+    } catch (e) { toast(e.message || 'השמירה נכשלה'); }
+    setBusy(false);
+  };
+  return (
+    <div className="sup-rule">
+      <label htmlFor={`sr-t-${title}`} className="small">קטגוריה לספק</label>
+      <select id={`sr-t-${title}`} value={topic} onChange={e => setTopic(e.target.value)}>{INV_TOPICS.map(([k, t, ic]) => <option key={k} value={k}>{ic} {t}</option>)}</select>
+      <select aria-label="הכנסה או הוצאה" value={kind} onChange={e => setKind(e.target.value)}><option value="expense">💸 הוצאה</option><option value="income">💰 הכנסה</option></select>
+      <button className="pri" disabled={busy} onClick={save}>{busy ? 'שומר…' : 'שמירה לכל הקבצים'}</button>
+    </div>
+  );
 }
 
 // Reads every file (not only the sender's name) and sorts it again.
@@ -394,3 +444,28 @@ function dateBounds(inv) {
   return { max: max.replace(/^(\d{4})-(\d\d)-(\d\d)$/, (_, a, b, c) => { const d = new Date(Date.UTC(+a, +b - 1, +c + 2)); return d.toISOString().slice(0, 10); }), min: `${y}${max.slice(4)}` };
 }
 const fallbackDay = inv => inv.emailDate || (inv.date <= soon() ? inv.date : dayOf(inv.receivedAt));
+
+// 🗑 next to an invoice, or "delete all N" under a group. A second click confirms; nothing is deleted by one tap.
+function DeleteBtn({ items, label, group, onDone }) {
+  const toast = useToast();
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (!sure) return; const t = setTimeout(() => setSure(false), 5000); return () => clearTimeout(t); }, [sure]);
+  const run = async () => {
+    setBusy(true);
+    try { const n = await store.deleteInvoices(items); toast(n === 1 ? 'נמחק' : `נמחקו ${n} קבצים`); onDone(); }
+    catch (e) { toast(e.message || 'המחיקה נכשלה'); setBusy(false); setSure(false); }
+  };
+  if (!group) return sure
+    ? <button className="danger del-one" disabled={busy} onClick={run} aria-label={`אישור מחיקת ${label}`}>{busy ? '…' : 'למחוק?'}</button>
+    : <button className="ghost del-one" onClick={() => setSure(true)} aria-label={`מחיקת ${label}`}>🗑</button>;
+  return (
+    <div className="del-group">
+      {sure
+        ? <><span className="small">למחוק את כל {items.length} הקבצים של "{label}"? אי אפשר לשחזר.</span>
+            <button className="danger" disabled={busy} onClick={run}>{busy ? 'מוחק…' : 'כן, למחוק'}</button>
+            <button className="ghost" onClick={() => setSure(false)}>ביטול</button></>
+        : <button className="linklike small" onClick={() => setSure(true)}>🗑 מחיקת כל {items.length === 1 ? 'הקובץ' : `${items.length} הקבצים`} בקבוצה</button>}
+    </div>
+  );
+}

@@ -99,7 +99,19 @@ alter table invoices add column if not exists source_key text;
 alter table invoices add column if not exists topic text;
 alter table invoices add column if not exists sender text;   -- the email address it came from
 alter table invoices add column if not exists kind text;
-alter table invoices add column if not exists email_date date;  -- the day the email arrived: an invoice can't be dated after it
+alter table invoices add column if not exists email_date date;
+alter table invoices add column if not exists tax_id text;  -- the supplier's ח.פ / ע.מ, read from the PDF
+-- The owner's supplier list: by ח.פ (or by name), which category each supplier belongs to. Applied to all its files.
+create table if not exists supplier_rules (
+  owner uuid not null references profiles on delete cascade,
+  key text not null,            -- 'id:513456789' or 'name:<name>'
+  name text, topic text, kind text,
+  updated_at timestamptz default now(),
+  primary key (owner, key)
+);
+alter table supplier_rules enable row level security;
+drop policy if exists own_supplier_rules on supplier_rules;
+create policy own_supplier_rules on supplier_rules for all using (owner = auth.uid()) with check (owner = auth.uid());  -- the day the email arrived: an invoice can't be dated after it
 alter table invoices add column if not exists manual boolean not null default false;  -- set by hand: the smart sort leaves it alone     -- 'income' / 'expense' set by hand; otherwise guessed (חשבונית ירוקה = income)  -- set by hand; otherwise the app guesses it from the sender and subject
 create unique index if not exists invoices_source_key on invoices (owner, source_key) where source_key is not null;
 alter table invoices drop constraint if exists invoices_source_check;

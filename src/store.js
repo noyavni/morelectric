@@ -389,7 +389,7 @@ export function inboxAddress(profile) {
   const [user, domain] = base.split('@'); return `${user}+${profile.inboxToken}@${domain}`;
 }
 const invFromRow = r => ({ id: r.id, date: r.invoice_date, dateChecked: r.date_checked, supplier: r.supplier || '', subject: r.subject || '', amount: r.amount != null ? +r.amount : null,
-  path: r.file_path, fileName: r.file_name || '', source: r.source, receivedAt: r.received_at, topic: r.topic || '', sender: r.sender || '', kind: r.kind || '', manual: !!r.manual, emailDate: r.email_date || '' });
+  path: r.file_path, fileName: r.file_name || '', source: r.source, receivedAt: r.received_at, topic: r.topic || '', sender: r.sender || '', kind: r.kind || '', manual: !!r.manual, emailDate: r.email_date || '', taxId: r.tax_id || '' });
 const DEMO_INV = [['חשמל ישיר בע״מ', 'Hashmal Yashir Ltd', 1250, -38], ['פז דלק', 'Paz Fuel', 420, -33], ['סלקום', 'Cellcom', 89.9, -29], ['אוניברסל כלים', 'Universal Tools', 760, -24],
   ['ביטוח ישיר', 'Direct Insurance', 310, -20], ['חשמל ישיר בע״מ', 'Hashmal Yashir Ltd', 2180, -12], ['פז דלק', 'Paz Fuel', 455, -6], ['סלקום', 'Cellcom', 89.9, -2]];
 async function seedDemoInvoices() {
@@ -398,7 +398,8 @@ async function seedDemoInvoices() {
   for (const [he, en, amount, ago] of DEMO_INV) {
     const day = addDays(today(), ago), [y, m, d] = day.split('-'), id = uid(), path = `inv/${id}.pdf`;
     const no = String(10000 + Math.floor(Math.random() * 89999));
-    await idbDo('readwrite', s => s.put(demoPdf([`${en}`, `Tax invoice no. ${no}`, `Date: ${d}/${m}/${y}`, `To: Mor Electric`, `Total: ${amount.toFixed(2)} ILS`]), path));
+    const cn = String(510000000 + [...en].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) % 9999999);
+    await idbDo('readwrite', s => s.put(demoPdf([`${en}`, `Company No. ${cn}`, `Tax invoice no. ${no}`, `Date: ${d}/${m}/${y}`, `To: Mor Electric`, `Total: ${amount.toFixed(2)} ILS`]), path));
     // As if it just came from the email: the date is the email's (a day later) until the PDF is read.
     list.push({ id, date: addDays(day, 1), dateChecked: false, supplier: he, subject: `חשבונית מס ${no}`, amount: null, path, fileName: `invoice-${no}.pdf`, source: 'email', receivedAt: new Date().toISOString() });
   }
@@ -434,10 +435,10 @@ export async function setMonthSent(month, sent) {
 export async function saveInvoice(inv) {
   if (!sb) { local.invoices = (local.invoices || []).map(x => x.id === inv.id ? { ...x, ...inv } : x); saveLocal(); return; }
   const row = {}; if ('date' in inv) row.invoice_date = inv.date; if ('dateChecked' in inv) row.date_checked = inv.dateChecked;
-  if ('supplier' in inv) row.supplier = inv.supplier; if ('amount' in inv) row.amount = inv.amount; if ('topic' in inv) row.topic = inv.topic || null; if ('kind' in inv) row.kind = inv.kind || null; if ('manual' in inv) row.manual = !!inv.manual;
+  if ('supplier' in inv) row.supplier = inv.supplier; if ('amount' in inv) row.amount = inv.amount; if ('topic' in inv) row.topic = inv.topic || null; if ('kind' in inv) row.kind = inv.kind || null; if ('manual' in inv) row.manual = !!inv.manual; if ('taxId' in inv) row.tax_id = inv.taxId || null;
   let { error } = await sb.from('invoices').update(row).eq('id', inv.id);
   // schema.sql not re-run yet: keep what the older table has room for
-  if (error && /kind|manual|sender|topic/.test(error.message)) { ['kind', 'manual', 'topic'].forEach(k => delete row[k]); ({ error } = Object.keys(row).length ? await sb.from('invoices').update(row).eq('id', inv.id) : { error: null }); }
+  if (error && /kind|manual|sender|topic|tax_id/.test(error.message)) { ['kind', 'manual', 'topic', 'tax_id'].forEach(k => delete row[k]); ({ error } = Object.keys(row).length ? await sb.from('invoices').update(row).eq('id', inv.id) : { error: null }); }
   if (error) throw error;
 }
 export async function deleteInvoice(inv) {
@@ -462,6 +463,22 @@ export async function deleteInvoicesBefore(day) {
     if (r.error) throw r.error;
   }
   return data.length;
+}
+// Several invoices at once (a supplier, a topic, a month), with their files.
+export async function deleteInvoices(items) {
+  if (!items.length) return 0;
+  if (!sb) {
+    const ids = new Set(items.map(x => x.id));
+    local.invoices = (local.invoices || []).filter(x => !ids.has(x.id)); saveLocal();
+    items.forEach(x => idbDo('readwrite', st => st.delete(x.path)).catch(() => {}));
+    return items.length;
+  }
+  for (let i = 0; i < items.length; i += 100) await sb.storage.from('invoices').remove(items.slice(i, i + 100).map(x => x.path).filter(Boolean));
+  for (let i = 0; i < items.length; i += 200) {
+    const { error } = await sb.from('invoices').delete().in('id', items.slice(i, i + 200).map(x => x.id));
+    if (error) throw error;
+  }
+  return items.length;
 }
 export async function uploadInvoice(file, meta) {
   const id = uid();
@@ -488,6 +505,20 @@ export async function ensureInboxToken() {
   const { error } = await sb.from('profiles').update({ inbox_token: t }).eq('id', user.id);
   if (error) throw error;
   return t;
+}
+// The supplier list: { key: { name, topic, kind } }
+export async function listSupplierRules() {
+  if (!sb) return { ...(local.supplierRules || {}) };
+  const { data, error } = await sb.from('supplier_rules').select('key,name,topic,kind');
+  if (error) return {}; // table not created yet (schema.sql not re-run): work without it
+  return Object.fromEntries(data.map(r => [r.key, { name: r.name || '', topic: r.topic || '', kind: r.kind || '' }]));
+}
+export async function saveSupplierRules(keys, rule) {
+  if (!keys.length) return;
+  if (!sb) { local.supplierRules = { ...(local.supplierRules || {}), ...Object.fromEntries(keys.map(k => [k, rule])) }; saveLocal(); return; }
+  const user = await getUser();
+  const { error } = await sb.from('supplier_rules').upsert(keys.map(key => ({ owner: user.id, key, name: rule.name || null, topic: rule.topic || null, kind: rule.kind || null, updated_at: new Date().toISOString() })));
+  if (error) throw new Error(/supplier_rules/.test(error.message) ? 'צריך להריץ שוב את schema.sql ב-Supabase' : error.message);
 }
 // Where the Gmail script sends invoices
 export const importUrl = () => sb ? `${URL}/functions/v1/invoices-import` : 'https://<הפרויקט>.supabase.co/functions/v1/invoices-import';

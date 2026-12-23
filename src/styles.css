@@ -235,3 +235,10 @@ label.inline input{width:auto;min-height:0;margin:0;accent-color:var(--copper)}
 .kind-tabs button.on{background:var(--blue);color:var(--bg);border-color:var(--blue)}
 .kind-note{margin:-4px 0 10px}
 .kind-tabs button.on .muted{color:inherit;opacity:.75}
+.sup-rule{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.sup-rule select{margin:0;flex:1;min-width:120px}
+.sup-rule label{width:100%;margin:0}
+.check{display:flex;gap:8px;align-items:flex-start;font-weight:400;margin-top:10px}
+.check input{width:auto;margin:3px 0 0}
+.del-one{padding:4px 8px;min-width:0}
+.del-group{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 4px}

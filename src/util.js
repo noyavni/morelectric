@@ -161,14 +161,20 @@ export function classifyDoc(text, inv, ownerNames = []) {
   if (toOwner) kind = 'expense';
   else if (owners.some(n => head.includes(n))) kind = 'income';
   // the supplier's name: the business name next to its company number (ח.פ / ע.מ / עוסק מורשה)
-  let supplier = '';
+  let supplier = '', taxId = '';
+  const idRe = /([א-תA-Za-z"'״.& -]{0,40}?)\s*(?:בע"מ|בע״מ|Ltd\.?)?\s*[-,|]?\s*(?:ח\.?\s?פ\.?|ע\.?\s?מ\.?|ח"פ|ע"מ|ח״פ|ע״מ|עוסק מורשה|מס' עוסק|מספר עוסק|Company No\.?|Reg\.? No\.?|VAT No\.?)\s*:?\s*(\d{8,9})/gi;
+  if (kind !== 'income') { let mm; while ((mm = idRe.exec(t))) { const n = mm[1].trim(); if (!owners.some(o => lc(n).includes(o))) { taxId = mm[2].padStart(9, '0'); break; } } }
   const vague = !inv.supplier || /^(לא ידוע|greeninvoice|morning|gmail)$/i.test(inv.supplier) || /@/.test(inv.supplier);
   if (vague) {
     const re = /([א-תA-Za-z"'״.& -]{2,40}?)\s*(?:בע"מ|בע״מ|Ltd)?\s*[-,|]?\s*(?:ח\.?\s?פ\.?|ע\.?\s?מ\.?|ח"פ|ע"מ|עוסק מורשה|מס' עוסק)\s*:?\s*\d{8,9}/g;
     let m; while ((m = re.exec(t))) { const n = m[1].trim().replace(/^[-,|:\s]+/, ''); if (n.length >= 2 && !owners.some(o => lc(n).includes(o))) { supplier = n.slice(0, 60); break; } }
   }
-  return { topic, kind, supplier };
+  return { topic, kind, supplier, taxId };
 }
+// Keys of the supplier list: by ח.פ when known, otherwise by name
+export const normName = s => lc(s).replace(/בע"מ|בע״מ|ltd\.?|inc\.?|["'״׳.,]/g, '').replace(/\s+/g, ' ').trim();
+export const ruleKeys = x => [x.taxId && `id:${x.taxId}`, x.supplier && `name:${normName(x.supplier)}`].filter(Boolean);
+export const ruleFor = (x, rules) => { for (const k of ruleKeys(x)) if (rules?.[k]) return rules[k]; return null; };
 export const invTopicOf = x => x.topic || (INV_TOPICS.find(t => t[3] && t[3].test(`${x.supplier || ''} ${x.subject || ''} ${x.fileName || ''}`)) || INV_TOPICS.at(-1))[0];
 export const invTopic = k => INV_TOPICS.find(t => t[0] === k) || INV_TOPICS.at(-1);
 
