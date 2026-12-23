@@ -389,7 +389,7 @@ export function inboxAddress(profile) {
   const [user, domain] = base.split('@'); return `${user}+${profile.inboxToken}@${domain}`;
 }
 const invFromRow = r => ({ id: r.id, date: r.invoice_date, dateChecked: r.date_checked, supplier: r.supplier || '', subject: r.subject || '', amount: r.amount != null ? +r.amount : null,
-  path: r.file_path, fileName: r.file_name || '', source: r.source, receivedAt: r.received_at, topic: r.topic || '', sender: r.sender || '', kind: r.kind || '' });
+  path: r.file_path, fileName: r.file_name || '', source: r.source, receivedAt: r.received_at, topic: r.topic || '', sender: r.sender || '', kind: r.kind || '', manual: !!r.manual, emailDate: r.email_date || '' });
 const DEMO_INV = [['חשמל ישיר בע״מ', 'Hashmal Yashir Ltd', 1250, -38], ['פז דלק', 'Paz Fuel', 420, -33], ['סלקום', 'Cellcom', 89.9, -29], ['אוניברסל כלים', 'Universal Tools', 760, -24],
   ['ביטוח ישיר', 'Direct Insurance', 310, -20], ['חשמל ישיר בע״מ', 'Hashmal Yashir Ltd', 2180, -12], ['פז דלק', 'Paz Fuel', 455, -6], ['סלקום', 'Cellcom', 89.9, -2]];
 async function seedDemoInvoices() {
@@ -434,8 +434,10 @@ export async function setMonthSent(month, sent) {
 export async function saveInvoice(inv) {
   if (!sb) { local.invoices = (local.invoices || []).map(x => x.id === inv.id ? { ...x, ...inv } : x); saveLocal(); return; }
   const row = {}; if ('date' in inv) row.invoice_date = inv.date; if ('dateChecked' in inv) row.date_checked = inv.dateChecked;
-  if ('supplier' in inv) row.supplier = inv.supplier; if ('amount' in inv) row.amount = inv.amount; if ('topic' in inv) row.topic = inv.topic || null; if ('kind' in inv) row.kind = inv.kind || null;
-  const { error } = await sb.from('invoices').update(row).eq('id', inv.id);
+  if ('supplier' in inv) row.supplier = inv.supplier; if ('amount' in inv) row.amount = inv.amount; if ('topic' in inv) row.topic = inv.topic || null; if ('kind' in inv) row.kind = inv.kind || null; if ('manual' in inv) row.manual = !!inv.manual;
+  let { error } = await sb.from('invoices').update(row).eq('id', inv.id);
+  // schema.sql not re-run yet: keep what the older table has room for
+  if (error && /kind|manual|sender|topic/.test(error.message)) { ['kind', 'manual', 'topic'].forEach(k => delete row[k]); ({ error } = Object.keys(row).length ? await sb.from('invoices').update(row).eq('id', inv.id) : { error: null }); }
   if (error) throw error;
 }
 export async function deleteInvoice(inv) {

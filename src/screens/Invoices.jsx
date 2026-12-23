@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
-import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf } from '../util.js';
+import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, classifyDoc } from '../util.js';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -34,20 +34,21 @@ export default function Invoices({ profile }) {
   // Read the real invoice date (and total) from PDFs that still carry the email's date.
   useEffect(() => {
     if (!raw) return;
-    const todo = raw.filter(x => !x.dateChecked).slice(0, 10);
+    // also files whose date is impossible (in the future): read again with the new limits
+    const todo = raw.filter(x => !x.manual && (!x.dateChecked || x.date > soon())).slice(0, 10);
     if (!todo.length) return;
     let off = false;
     (async () => {
       for (const inv of todo) {
         try {
-          const r = await readInvoicePdf(await store.invoiceBlob(inv));
-          await store.saveInvoice({ id: inv.id, date: r.date || inv.date, dateChecked: true, ...(inv.amount == null && r.amount ? { amount: r.amount } : {}) });
+          const r = await readInvoicePdf(await store.invoiceBlob(inv), dateBounds(inv));
+          await store.saveInvoice({ id: inv.id, date: r.date || fallbackDay(inv), dateChecked: true, ...(inv.amount == null && r.amount ? { amount: r.amount } : {}), ...smartFields(inv, r.text, profile) });
         } catch { await store.saveInvoice({ id: inv.id, dateChecked: true }).catch(() => {}); }
       }
       if (!off) load();
     })();
     return () => { off = true; };
-  }, [raw?.filter(x => !x.dateChecked).length]); // eslint-disable-line
+  }, [raw?.filter(x => !x.manual && (!x.dateChecked || x.date > soon())).length]); // eslint-disable-line
 
   if (!raw) return <><Head n={0} /><main><div className="center muted">טוען…</div></main></>;
   const list = raw.filter(x => invKindOf(x) === kind), nIncome = raw.filter(x => invKindOf(x) === 'income').length;
@@ -131,7 +132,10 @@ export default function Invoices({ profile }) {
         </div>}
         {kind === 'income' && <p className="muted small kind-note">מסמכים שהפקת בחשבונית ירוקה (מורנינג) ועותק שלהם הגיע למייל. הם לא נכללים בהוצאות. ספק ששולח לך דרך חשבונית ירוקה מגיע לכאן גם הוא: פותחים ✎ ומעבירים להוצאות.</p>}
         {kind === 'income' && !list.length && <div className="empty">עוד אין כאן מסמכים מחשבונית ירוקה.</div>}
-        {raw.length > 0 && <CleanOld list={raw} onDone={load} />}
+        {raw.length > 0 && <div className="row-gap" style={{ margin: '0 0 8px', alignItems: 'center' }}>
+          <SmartSort list={raw} profile={profile} onDone={load} />
+          <CleanOld list={raw} onDone={load} />
+        </div>}
         {list.length > 0 && <div className="chips" role="radiogroup" aria-label="סידור">
           {[['month', '📅 לפי חודש'], ['sender', '🏷️ לפי שולח'], ['topic', '🗂️ לפי נושא']].map(([k, t]) =>
             <button key={k} role="radio" aria-checked={by === k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setOpenGroup(null); }}>{t}</button>)}
@@ -221,7 +225,7 @@ function EditInvoice({ inv, onClose, onDone }) {
   if (!inv || !f) return <Sheet open={false} onClose={onClose} />;
   const save = async e => {
     e.preventDefault();
-    try { await store.saveInvoice({ id: inv.id, date: f.date, dateChecked: true, supplier: f.supplier.trim(), amount: f.amount === '' ? null : Number(f.amount), topic: f.topic, kind: f.kind }); onClose(); onDone(); toast('נשמר'); }
+    try { await store.saveInvoice({ id: inv.id, date: f.date, dateChecked: true, supplier: f.supplier.trim(), amount: f.amount === '' ? null : Number(f.amount), topic: f.topic, kind: f.kind, manual: true }); onClose(); onDone(); toast('נשמר'); }
     catch (x) { toast(x.message || 'השמירה נכשלה'); }
   };
   const remove = async () => { try { await store.deleteInvoice(inv); onClose(); onDone(); toast('החשבונית נמחקה'); } catch (x) { toast(x.message); } };
@@ -329,7 +333,7 @@ function CleanOld({ list, onDone }) {
     catch (e) { toast(e.message || 'המחיקה נכשלה'); }
     setBusy(false);
   };
-  if (!open) return <button className="linklike small" style={{ margin: '0 0 8px' }} onClick={() => setOpen(true)}>🧹 מחיקת חשבוניות ישנות</button>;
+  if (!open) return <button className="linklike small" onClick={() => setOpen(true)}>🧹 מחיקת חשבוניות ישנות</button>;
   return (
     <div className="card clean-old">
       <label htmlFor="co-year">מחיקת כל החשבוניות מלפני שנת</label>
@@ -344,3 +348,49 @@ function CleanOld({ list, onDone }) {
     </div>
   );
 }
+
+// What the document itself says: topic, income/expense and a clearer supplier name. Never touches what was set by hand.
+function smartFields(inv, text, profile) {
+  if (inv.manual || !text) return {};
+  const owners = [profile?.name, 'MOR ELECTRIC', 'מור אלקטריק', 'מור חשמל'].filter(Boolean);
+  const c = classifyDoc(text, inv, owners);
+  return { topic: c.topic, ...(c.kind ? { kind: c.kind } : {}), ...(c.supplier ? { supplier: c.supplier } : {}) };
+}
+
+// Reads every file (not only the sender's name) and sorts it again.
+function SmartSort({ list, profile, onDone }) {
+  const toast = useToast();
+  const [prog, setProg] = useState(null);
+  const run = async () => {
+    const todo = list.filter(x => !x.manual);
+    if (!todo.length) { toast('כל הקבצים כבר סווגו ידנית'); return; }
+    let changed = 0, moved = 0, failed = 0;
+    for (let i = 0; i < todo.length; i++) {
+      const x = todo[i]; setProg(`קורא ${i + 1} מתוך ${todo.length}…`);
+      try {
+        const r = await readInvoicePdf(await store.invoiceBlob(x), dateBounds(x));
+        const f = smartFields(x, r.text, profile);
+        const date = r.date || (x.date > soon() ? fallbackDay(x) : x.date);
+        const upd = { ...f, ...(x.amount == null && r.amount ? { amount: r.amount } : {}), ...(date !== x.date ? { date } : {}), dateChecked: true };
+        if (date !== x.date) changed++;
+        if (f.topic !== invTopicOf(x) || (f.kind && f.kind !== invKindOf(x)) || f.supplier) changed++;
+        if (f.kind && f.kind !== invKindOf(x)) moved++;
+        await store.saveInvoice({ id: x.id, ...upd });
+      } catch { failed++; }
+    }
+    setProg(null); onDone();
+    toast(`נקראו ${todo.length - failed} קבצים · ${changed} עודכנו${moved ? ` · ${moved} עברו בין הכנסות להוצאות` : ''}${failed ? ` · ${failed} לא נקראו` : ''}`);
+  };
+  return <button className="small" disabled={!!prog} onClick={run}>{prog || '🔎 מיון חכם לפי תוכן הקבצים'}</button>;
+}
+
+// Date limits for reading a PDF: not after the email arrived (or the file was added), not more than 3 years before it.
+const soon = () => { const d = new Date(Date.now() + 2 * 864e5); return d.toISOString().slice(0, 10); };
+const dayOf = iso => (iso ? new Date(iso) : new Date()).toISOString().slice(0, 10);
+function dateBounds(inv) {
+  const arrived = inv.emailDate || (!inv.dateChecked && inv.date <= soon() ? inv.date : dayOf(inv.receivedAt));
+  const max = arrived > soon() ? soon() : arrived;
+  const y = +max.slice(0, 4) - 3;
+  return { max: max.replace(/^(\d{4})-(\d\d)-(\d\d)$/, (_, a, b, c) => { const d = new Date(Date.UTC(+a, +b - 1, +c + 2)); return d.toISOString().slice(0, 10); }), min: `${y}${max.slice(4)}` };
+}
+const fallbackDay = inv => inv.emailDate || (inv.date <= soon() ? inv.date : dayOf(inv.receivedAt));

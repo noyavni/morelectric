@@ -23,9 +23,10 @@ function datesIn(t) {
   let m; while ((m = re.exec(t))) { const k = m[1] ? toDay(m[3], m[2], m[1]) : toDay(m[4], m[5], m[6]); if (k) out.push({ k, at: m.index }); }
   return out;
 }
-export function readInvoiceText(text) {
+// max / min (YYYY-MM-DD): an invoice can't be dated after the email that brought it, nor years before it.
+export function readInvoiceText(text, { max, min } = {}) {
   const t = text.replace(/\s+/g, ' ');
-  const all = datesIn(t);
+  const all = datesIn(t).filter(x => (!max || x.k <= max) && (!min || x.k >= min));
   // Prefer a date right after a "date" label; otherwise the first date in the document.
   const label = /(תאריך(?: החשבונית| הפקה| מסמך)?|Invoice date|Date)\s*:?\s*/gi;
   let date = null, m;
@@ -34,12 +35,12 @@ export function readInvoiceText(text) {
   const tot = /(סה"כ לתשלום|סה״כ לתשלום|סה"כ|סה״כ|Total)[^\d]{0,15}([\d,]+(?:\.\d{1,2})?)/i.exec(t);
   return { date, amount: tot ? Number(tot[2].replace(/,/g, '')) : null };
 }
-export async function readInvoicePdf(blob) {
+export async function readInvoicePdf(blob, bounds) {
   const { getDocument } = await pdfjs();
   const doc = await getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
   let text = '';
   for (let i = 1; i <= Math.min(doc.numPages, 2); i++) text += ' ' + (await (await doc.getPage(i)).getTextContent()).items.map(x => x.str).join(' ');
-  return readInvoiceText(text);
+  return { ...readInvoiceText(text, bounds), text: text.replace(/\s+/g, ' ').trim().slice(0, 6000) };
 }
 
 // A small real PDF for the demo (Latin text only, built by hand).

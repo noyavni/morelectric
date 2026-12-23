@@ -122,11 +122,53 @@ export const INV_TOPICS = [
   ['vehicle', 'רכב ודלק', '🚐', /דלק|פז|סונול|דור אלון|delek|sonol|paz|ten |רכב|מוסך|ליסינג|leasing|כביש 6|חניה|parking|פנגו|pango|cellopark|צמיג/i],
   ['phone', 'טלפון ואינטרנט', '📱', /בזק|פרטנר|סלקום|הוט|hot|partner|cellcom|bezeq|גולן|golan|פלאפון|pelephone|019|012|אינטרנט|internet|סלולר/i],
   ['insurance', 'ביטוח', '🛡️', /ביטוח|insurance|הראל|מגדל|כלל |הפניקס|מנורה|איילון|harel|migdal|phoenix/i],
-  ['software', 'תוכנות ומנויים', '💻', /google|microsoft|apple|adobe|zoom|canva|מנוי|subscription|morning|חשבונית ירוקה|greeninvoice|icount|wix|supabase|openai|anthropic/i],
+  ['software', 'תוכנות ומנויים', '💻', /google|microsoft|apple|adobe|zoom|canva|מנוי|subscription|icount|wix|supabase|openai|anthropic/i],
+  ['services', 'שירותים מקצועיים', '💼', /רואה חשבון|רו"ח|רו״ח|עורך דין|עו"ד|עו״ד|יועץ|ייעוץ|הנהלת חשבונות|accountant|lawyer|consult/i],
   ['tax', 'מיסים ורשויות', '🏛️', /מע"?מ|מס הכנסה|ביטוח לאומי|עירי|ארנונה|רשות|אגרה|קנס/i],
   ['bank', 'בנק ותשלומים', '🏦', /בנק|bank|אשראי|ויזה|visa|ישראכרט|isracard|מקס|max|paypal|ביט|bit |תשלום/i],
   ['other', 'אחר', '📄', null],
 ];
+// Words that show up inside the documents themselves (the lines, not only the sender), per topic.
+const TOPIC_WORDS = {
+  materials: ['כבל', 'כבלים', 'חוט', 'מפסק', 'שקע', 'שקעים', 'לוח חשמל', 'ממסר', 'מאמ"ת', 'מא"ז', 'פחת', 'צינור', 'צנרת', 'קופסא', 'קופסת', 'תעלה', 'נורה', 'נורות', 'גוף תאורה', 'LED', 'שנאי', 'מהדק', 'ברגים', 'דיבלים', 'מקדחה', 'מברגה', 'מטר', 'יח\'', 'NYY', 'XLPE', 'אלקטרה', 'חשמל ישיר', 'אלקו', 'הום סנטר', 'ACE', 'טמבור', 'Schneider', 'ABB', 'Legrand', 'Gewiss', 'Hager'],
+  vehicle: ['דור אלון', 'סונול', 'פז ', 'Ten ', 'ליטר', 'בנזין', 'סולר', 'דלק', 'תחנת', 'משאבה', 'רישוי', 'טסט', 'מוסך', 'צמיגים', 'שמן מנוע', 'ליסינג', 'כביש 6', 'חניה', 'חניון', 'מספר רכב', 'רכב'],
+  phone: ['קו', 'חבילת', 'גלישה', 'GB', 'סלולר', 'אינטרנט', 'סיבים', 'נתב', 'שיחות', 'מנוי חודשי', 'טלפון'],
+  insurance: ['פוליסה', 'פרמיה', 'מבוטח', 'ביטוח', 'השתתפות עצמית', 'צד ג'],
+  software: ['רישיון', 'license', 'subscription', 'מנוי', 'cloud', 'storage', 'monthly', 'annual'],
+  services: ['ייעוץ', 'שעות עבודה', 'הנהלת חשבונות', 'דוח שנתי', 'רואה חשבון', 'שכר טרחה', 'עורך דין', 'הכנת דוחות'],
+  tax: ['שומה', 'מקדמה', 'מקדמות', 'מע"מ', 'ארנונה', 'אגרה', 'קנס', 'ביטוח לאומי', 'מס הכנסה'],
+  bank: ['עמלה', 'עמלת', 'ריבית', 'כרטיס אשראי', 'דמי ניהול חשבון', 'הלוואה'],
+};
+const lc = s => String(s || '').toLowerCase();
+// Reads the text of a document and decides: topic, income or expense, and (when the sender is vague) the supplier's name.
+export function classifyDoc(text, inv, ownerNames = []) {
+  const t = String(text || '').replace(/\s+/g, ' '), low = lc(t);
+  const meta = `${inv.supplier || ''} ${inv.subject || ''} ${inv.fileName || ''}`;
+  // topic: the sender's name counts most, then words in the document
+  const score = {};
+  const vagueMeta = /greeninvoice|morning|חשבונית ירוקה|לא ידוע/i.test(inv.supplier || '');
+  if (!vagueMeta) for (const [k, , , re] of INV_TOPICS) if (re) { if (re.test(meta)) score[k] = (score[k] || 0) + 6; }
+  for (const [k, words] of Object.entries(TOPIC_WORDS)) for (const w of words) {
+    const n = low.split(lc(w)).length - 1; if (n) score[k] = (score[k] || 0) + Math.min(n, 3);
+  }
+  const best = Object.entries(score).sort((a, b) => b[1] - a[1])[0];
+  const topic = best && best[1] >= 2 ? best[0] : 'other';
+  // income or expense: who issued it. The issuer is at the top; the customer follows "לכבוד" / "To".
+  const owners = ownerNames.map(lc).filter(n => n.length >= 3);
+  const head = low.slice(0, 250);
+  const toOwner = owners.some(n => new RegExp(`(לכבוד|עבור|שם הלקוח|לקוח|to|bill to)\\s*:?\\s*[^\\d]{0,25}${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(low));
+  let kind = '';
+  if (toOwner) kind = 'expense';
+  else if (owners.some(n => head.includes(n))) kind = 'income';
+  // the supplier's name: the business name next to its company number (ח.פ / ע.מ / עוסק מורשה)
+  let supplier = '';
+  const vague = !inv.supplier || /^(לא ידוע|greeninvoice|morning|gmail)$/i.test(inv.supplier) || /@/.test(inv.supplier);
+  if (vague) {
+    const re = /([א-תA-Za-z"'״.& -]{2,40}?)\s*(?:בע"מ|בע״מ|Ltd)?\s*[-,|]?\s*(?:ח\.?\s?פ\.?|ע\.?\s?מ\.?|ח"פ|ע"מ|עוסק מורשה|מס' עוסק)\s*:?\s*\d{8,9}/g;
+    let m; while ((m = re.exec(t))) { const n = m[1].trim().replace(/^[-,|:\s]+/, ''); if (n.length >= 2 && !owners.some(o => lc(n).includes(o))) { supplier = n.slice(0, 60); break; } }
+  }
+  return { topic, kind, supplier };
+}
 export const invTopicOf = x => x.topic || (INV_TOPICS.find(t => t[3] && t[3].test(`${x.supplier || ''} ${x.subject || ''} ${x.fileName || ''}`)) || INV_TOPICS.at(-1))[0];
 export const invTopic = k => INV_TOPICS.find(t => t[0] === k) || INV_TOPICS.at(-1);
 

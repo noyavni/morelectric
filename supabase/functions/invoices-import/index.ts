@@ -53,12 +53,12 @@ Deno.serve(async req => {
   const up = await db.storage.from('invoices').upload(path, bytes, { contentType: 'application/pdf' });
   if (up.error) return json({ error: up.error.message }, 500);
   // The date is the email's date for now; the app reads the real invoice date from the PDF the first time it opens.
-  const row: Record<string, unknown> = { owner: owner.id, invoice_date: day, supplier, sender,
+  const row: Record<string, unknown> = { owner: owner.id, invoice_date: day, email_date: day, supplier, sender,
     subject: String(m.subject || '').slice(0, 160), file_path: path, file_name: String(m.fileName || 'invoice.pdf').slice(0, 120),
     source: 'gmail', source_key: key };
   let { error } = await db.from('invoices').insert(row);
   // schema.sql not re-run yet: save without the sender rather than lose the file
-  if (error && /sender/.test(error.message)) { delete row.sender; ({ error } = await db.from('invoices').insert(row)); }
+  if (error && /sender|email_date/.test(error.message)) { delete row.sender; delete row.email_date; ({ error } = await db.from('invoices').insert(row)); }
   if (error) {
     await db.storage.from('invoices').remove([path]);
     if (/duplicate|unique/i.test(error.message)) return json({ duplicate: true });
