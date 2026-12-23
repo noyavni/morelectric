@@ -38,7 +38,8 @@ Deno.serve(async req => {
   const key = `gmail:${String(m.messageId || '').slice(0, 80)}:${Number(m.index) || 0}`;
   if (!m.messageId) return json({ error: 'missing messageId' }, 400);
   const { data: seen } = await db.from('invoices').select('id').eq('owner', owner.id).eq('source_key', key).maybeSingle();
-  if (seen) return json({ duplicate: true });
+  const sender = String((String(m.from || '').match(/[^\s<>"]+@[^\s<>"]+/) || [''])[0]).toLowerCase().slice(0, 120);
+  if (seen) { if (sender) await db.from('invoices').update({ sender }).eq('id', seen.id).is('sender', null); return json({ duplicate: true }); }
 
   let bytes: Uint8Array;
   try { bytes = Uint8Array.from(atob(String(m.data || '')), c => c.charCodeAt(0)); } catch { return json({ error: 'bad file' }, 400); }
@@ -52,9 +53,12 @@ Deno.serve(async req => {
   const up = await db.storage.from('invoices').upload(path, bytes, { contentType: 'application/pdf' });
   if (up.error) return json({ error: up.error.message }, 500);
   // The date is the email's date for now; the app reads the real invoice date from the PDF the first time it opens.
-  const { error } = await db.from('invoices').insert({ owner: owner.id, invoice_date: day, supplier,
+  const row: Record<string, unknown> = { owner: owner.id, invoice_date: day, supplier, sender,
     subject: String(m.subject || '').slice(0, 160), file_path: path, file_name: String(m.fileName || 'invoice.pdf').slice(0, 120),
-    source: 'gmail', source_key: key });
+    source: 'gmail', source_key: key };
+  let { error } = await db.from('invoices').insert(row);
+  // schema.sql not re-run yet: save without the sender rather than lose the file
+  if (error && /sender/.test(error.message)) { delete row.sender; ({ error } = await db.from('invoices').insert(row)); }
   if (error) {
     await db.storage.from('invoices').remove([path]);
     if (/duplicate|unique/i.test(error.message)) return json({ duplicate: true });

@@ -389,7 +389,7 @@ export function inboxAddress(profile) {
   const [user, domain] = base.split('@'); return `${user}+${profile.inboxToken}@${domain}`;
 }
 const invFromRow = r => ({ id: r.id, date: r.invoice_date, dateChecked: r.date_checked, supplier: r.supplier || '', subject: r.subject || '', amount: r.amount != null ? +r.amount : null,
-  path: r.file_path, fileName: r.file_name || '', source: r.source, receivedAt: r.received_at, topic: r.topic || '' });
+  path: r.file_path, fileName: r.file_name || '', source: r.source, receivedAt: r.received_at, topic: r.topic || '', sender: r.sender || '', kind: r.kind || '' });
 const DEMO_INV = [['חשמל ישיר בע״מ', 'Hashmal Yashir Ltd', 1250, -38], ['פז דלק', 'Paz Fuel', 420, -33], ['סלקום', 'Cellcom', 89.9, -29], ['אוניברסל כלים', 'Universal Tools', 760, -24],
   ['ביטוח ישיר', 'Direct Insurance', 310, -20], ['חשמל ישיר בע״מ', 'Hashmal Yashir Ltd', 2180, -12], ['פז דלק', 'Paz Fuel', 455, -6], ['סלקום', 'Cellcom', 89.9, -2]];
 async function seedDemoInvoices() {
@@ -401,6 +401,12 @@ async function seedDemoInvoices() {
     await idbDo('readwrite', s => s.put(demoPdf([`${en}`, `Tax invoice no. ${no}`, `Date: ${d}/${m}/${y}`, `To: Mor Electric`, `Total: ${amount.toFixed(2)} ILS`]), path));
     // As if it just came from the email: the date is the email's (a day later) until the PDF is read.
     list.push({ id, date: addDays(day, 1), dateChecked: false, supplier: he, subject: `חשבונית מס ${no}`, amount: null, path, fileName: `invoice-${no}.pdf`, source: 'email', receivedAt: new Date().toISOString() });
+  }
+  // Documents the owner issued in חשבונית ירוקה (a copy reaches their email): income
+  for (const [no, amount, ago, client] of [[20014, 1800, -15, 'דנה לוי'], [20015, 650, -4, 'משה כהן']]) {
+    const day = addDays(today(), ago), [y, m, d] = day.split('-'), id = uid(), path = `inv/${id}.pdf`;
+    await idbDo('readwrite', s => s.put(demoPdf(['MOR ELECTRIC', `Tax invoice / receipt no. ${no}`, `Date: ${d}/${m}/${y}`, `To: ${client}`, `Total: ${amount.toFixed(2)} ILS`]), path));
+    list.push({ id, date: day, dateChecked: false, supplier: 'MOR ELECTRIC', subject: `חשבונית מס / קבלה ${no} מאת MOR ELECTRIC`, sender: 'no-reply@greeninvoice.co.il', amount: null, path, fileName: `${no}.pdf`, source: 'email', receivedAt: new Date().toISOString() });
   }
   return list;
 }
@@ -428,7 +434,7 @@ export async function setMonthSent(month, sent) {
 export async function saveInvoice(inv) {
   if (!sb) { local.invoices = (local.invoices || []).map(x => x.id === inv.id ? { ...x, ...inv } : x); saveLocal(); return; }
   const row = {}; if ('date' in inv) row.invoice_date = inv.date; if ('dateChecked' in inv) row.date_checked = inv.dateChecked;
-  if ('supplier' in inv) row.supplier = inv.supplier; if ('amount' in inv) row.amount = inv.amount; if ('topic' in inv) row.topic = inv.topic || null;
+  if ('supplier' in inv) row.supplier = inv.supplier; if ('amount' in inv) row.amount = inv.amount; if ('topic' in inv) row.topic = inv.topic || null; if ('kind' in inv) row.kind = inv.kind || null;
   const { error } = await sb.from('invoices').update(row).eq('id', inv.id);
   if (error) throw error;
 }

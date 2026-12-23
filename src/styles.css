@@ -230,3 +230,8 @@ label.inline input{width:auto;min-height:0;margin:0;accent-color:var(--copper)}
 .tr-answers{margin-bottom:12px}
 .rename{display:flex;gap:6px;align-items:center;margin:0 0 8px}
 .rename input{margin:0;flex:1}
+.kind-tabs{display:flex;gap:6px;margin:4px 0 10px}
+.kind-tabs button{flex:1;font-weight:600}
+.kind-tabs button.on{background:var(--blue);color:var(--bg);border-color:var(--blue)}
+.kind-note{margin:-4px 0 10px}
+.kind-tabs button.on .muted{color:inherit;opacity:.75}

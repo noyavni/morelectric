@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
-import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic } from '../util.js';
+import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf } from '../util.js';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -16,7 +16,8 @@ const numbered = list => list.slice().sort((a, b) => a.date.localeCompare(b.date
 
 export default function Invoices({ profile }) {
   const toast = useToast();
-  const [list, setList] = useState(null);
+  const [raw, setList] = useState(null);
+  const [kind, setKind] = useState('expense');   // expense | income
   const [sent, setSent] = useState([]);
   const [open, setOpen] = useState(null);       // month shown open
   const [view, setView] = useState(null);       // { inv, url }
@@ -32,8 +33,8 @@ export default function Invoices({ profile }) {
 
   // Read the real invoice date (and total) from PDFs that still carry the email's date.
   useEffect(() => {
-    if (!list) return;
-    const todo = list.filter(x => !x.dateChecked).slice(0, 10);
+    if (!raw) return;
+    const todo = raw.filter(x => !x.dateChecked).slice(0, 10);
     if (!todo.length) return;
     let off = false;
     (async () => {
@@ -46,9 +47,10 @@ export default function Invoices({ profile }) {
       if (!off) load();
     })();
     return () => { off = true; };
-  }, [list?.filter(x => !x.dateChecked).length]); // eslint-disable-line
+  }, [raw?.filter(x => !x.dateChecked).length]); // eslint-disable-line
 
-  if (!list) return <><Head n={0} /><main><div className="center muted">טוען…</div></main></>;
+  if (!raw) return <><Head n={0} /><main><div className="center muted">טוען…</div></main></>;
+  const list = raw.filter(x => invKindOf(x) === kind), nIncome = raw.filter(x => invKindOf(x) === 'income').length;
   const months = [...new Set(list.map(x => x.date.slice(0, 7)))].sort().reverse();
   const byMonth = m => numbered(list.filter(x => x.date.startsWith(m)));
   const addr = store.inboxAddress(profile);
@@ -76,17 +78,17 @@ export default function Invoices({ profile }) {
     const items = byMonth(m);
     setBusy('מכין קובץ…');
     try {
-      const files = {}, folder = `חשבוניות ${monthName(m)}`;
-      const rows = [['מספר', 'תאריך', 'ספק', 'סכום', 'קובץ'].join(',')];
+      const files = {}, folder = `${kind === 'income' ? 'הכנסות' : 'חשבוניות'} ${monthName(m)}`;
+      const rows = [['מספר', 'תאריך', kind === 'income' ? 'מסמך' : 'ספק', 'סכום', 'קובץ'].join(',')];
       for (const x of items) {
-        const name = `${x.no}_${x.date}_${safe(x.supplier) || 'חשבונית'}.pdf`;
+        const name = `${x.no}_${x.date}_${safe(kind === 'income' ? x.subject || x.fileName : x.supplier) || 'חשבונית'}.pdf`;
         files[`${folder}/${name}`] = new Uint8Array(await (await store.invoiceBlob(x)).arrayBuffer());
         rows.push([x.no, shortDate(x.date), `"${safe(x.supplier)}"`, x.amount ?? '', `"${name}"`].join(','));
       }
       files[`${folder}/רשימה.csv`] = new TextEncoder().encode('﻿' + rows.join('\n'));
-      const zip = new File([zipSync(files, { level: 0 })], `חשבוניות-${m}.zip`, { type: 'application/zip' });
+      const zip = new File([zipSync(files, { level: 0 })], `${kind === 'income' ? 'הכנסות' : 'חשבוניות'}-${m}.zip`, { type: 'application/zip' });
       const total = items.reduce((t, x) => t + (x.amount || 0), 0);
-      const text = `חשבוניות ${monthName(m)}: ${items.length} קבצים${total ? `, סה״כ ${money(total)}` : ''}. ממוספרות לפי תאריך החשבונית.`;
+      const text = `${kind === 'income' ? 'הכנסות (חשבונית ירוקה)' : 'חשבוניות'} ${monthName(m)}: ${items.length} קבצים${total ? `, סה״כ ${money(total)}` : ''}. ממוספרות לפי תאריך החשבונית.`;
       let shared = false;
       if (navigator.canShare?.({ files: [zip] })) {
         try { await navigator.share({ files: [zip], text }); shared = true; } catch (x) { if (x.name === 'AbortError') { setBusy(''); return; } }
@@ -123,7 +125,13 @@ export default function Invoices({ profile }) {
           <label htmlFor="inv-up" className="btn file-btn" style={{ marginTop: 10 }}>{busy || '⬆ העלאת PDF ידנית'}</label>
         </div>
 
-        {list.length > 0 && <CleanOld list={list} onDone={load} />}
+        {raw.length > 0 && <div className="seg kind-tabs" role="tablist" aria-label="הוצאות או הכנסות">
+          <button role="tab" aria-selected={kind === 'expense'} className={kind === 'expense' ? 'on' : ''} onClick={() => { setKind('expense'); setOpen(null); setOpenGroup(null); }}>💸 הוצאות <span className="muted">({raw.length - nIncome})</span></button>
+          <button role="tab" aria-selected={kind === 'income'} className={kind === 'income' ? 'on' : ''} onClick={() => { setKind('income'); setOpen(null); setOpenGroup(null); }}>💰 הכנסות <span className="muted">({nIncome})</span></button>
+        </div>}
+        {kind === 'income' && <p className="muted small kind-note">מסמכים שהפקת בחשבונית ירוקה (מורנינג) ועותק שלהם הגיע למייל. הם לא נכללים בהוצאות. ספק ששולח לך דרך חשבונית ירוקה מגיע לכאן גם הוא: פותחים ✎ ומעבירים להוצאות.</p>}
+        {kind === 'income' && !list.length && <div className="empty">עוד אין כאן מסמכים מחשבונית ירוקה.</div>}
+        {raw.length > 0 && <CleanOld list={raw} onDone={load} />}
         {list.length > 0 && <div className="chips" role="radiogroup" aria-label="סידור">
           {[['month', '📅 לפי חודש'], ['sender', '🏷️ לפי שולח'], ['topic', '🗂️ לפי נושא']].map(([k, t]) =>
             <button key={k} role="radio" aria-checked={by === k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setOpenGroup(null); }}>{t}</button>)}
@@ -160,7 +168,7 @@ export default function Invoices({ profile }) {
             );
           });
         })()}
-        {!months.length && <div className="empty">עוד אין חשבוניות. ברגע שיגיע מייל עם חשבונית, היא תופיע כאן.</div>}
+        {!months.length && kind === 'expense' && <div className="empty">עוד אין חשבוניות. ברגע שיגיע מייל עם חשבונית, היא תופיע כאן.</div>}
         {by === 'month' && months.map(m => {
           const items = byMonth(m), total = items.reduce((t, x) => t + (x.amount || 0), 0), isOpen = open === m || (open === null && m === months[0]);
           const wasSent = sent.includes(m);
@@ -209,11 +217,11 @@ const Head = ({ n }) => <header className="top"><div className="bar"><div><h1>ח
 function EditInvoice({ inv, onClose, onDone }) {
   const toast = useToast();
   const [f, setF] = useState(null);
-  useEffect(() => { if (inv) setF({ date: inv.date, supplier: inv.supplier, amount: inv.amount ?? '', topic: invTopicOf(inv) }); }, [inv]);
+  useEffect(() => { if (inv) setF({ date: inv.date, supplier: inv.supplier, amount: inv.amount ?? '', topic: invTopicOf(inv), kind: invKindOf(inv) }); }, [inv]);
   if (!inv || !f) return <Sheet open={false} onClose={onClose} />;
   const save = async e => {
     e.preventDefault();
-    try { await store.saveInvoice({ id: inv.id, date: f.date, dateChecked: true, supplier: f.supplier.trim(), amount: f.amount === '' ? null : Number(f.amount), topic: f.topic }); onClose(); onDone(); toast('נשמר'); }
+    try { await store.saveInvoice({ id: inv.id, date: f.date, dateChecked: true, supplier: f.supplier.trim(), amount: f.amount === '' ? null : Number(f.amount), topic: f.topic, kind: f.kind }); onClose(); onDone(); toast('נשמר'); }
     catch (x) { toast(x.message || 'השמירה נכשלה'); }
   };
   const remove = async () => { try { await store.deleteInvoice(inv); onClose(); onDone(); toast('החשבונית נמחקה'); } catch (x) { toast(x.message); } };
@@ -224,6 +232,8 @@ function EditInvoice({ inv, onClose, onDone }) {
         <label htmlFor="iv-date">תאריך החשבונית</label><input id="iv-date" type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} required />
         {inv.subject && <p className="muted small" style={{ margin: '6px 0 0' }}>נושא המייל: {inv.subject}</p>}
         <label htmlFor="iv-sup">שולח / ספק</label><input id="iv-sup" value={f.supplier} onChange={e => setF({ ...f, supplier: e.target.value })} />
+        <label htmlFor="iv-kind">סוג</label>
+        <select id="iv-kind" value={f.kind} onChange={e => setF({ ...f, kind: e.target.value })}><option value="expense">💸 הוצאה</option><option value="income">💰 הכנסה</option></select>
         <label htmlFor="iv-topic">נושא</label>
         <select id="iv-topic" value={f.topic} onChange={e => setF({ ...f, topic: e.target.value })}>{INV_TOPICS.map(([k, t, ic]) => <option key={k} value={k}>{ic} {t}</option>)}</select>
         <label htmlFor="iv-amt">סכום (₪)</label><input id="iv-amt" inputMode="decimal" dir="ltr" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} />

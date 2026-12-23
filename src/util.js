@@ -129,3 +129,7 @@ export const INV_TOPICS = [
 ];
 export const invTopicOf = x => x.topic || (INV_TOPICS.find(t => t[3] && t[3].test(`${x.supplier || ''} ${x.subject || ''} ${x.fileName || ''}`)) || INV_TOPICS.at(-1))[0];
 export const invTopic = k => INV_TOPICS.find(t => t[0] === k) || INV_TOPICS.at(-1);
+
+// Income or expense: whatever came from חשבונית ירוקה / Morning is income (documents the owner issued), unless changed by hand.
+const INCOME_RE = /greeninvoice|morning\.co|mrng\.|חשבונית ירוקה|מורנינג/i;
+export const invKindOf = x => x.kind || (INCOME_RE.test(`${x.sender || ''} ${x.supplier || ''} ${x.subject || ''}`) ? 'income' : 'expense');
