@@ -162,14 +162,40 @@ export function classifyDoc(text, inv, ownerNames = []) {
   else if (owners.some(n => head.includes(n))) kind = 'income';
   // the supplier's name: the business name next to its company number (ח.פ / ע.מ / עוסק מורשה)
   let supplier = '', taxId = '';
-  const idRe = /([א-תA-Za-z"'״.& -]{0,40}?)\s*(?:בע"מ|בע״מ|Ltd\.?)?\s*[-,|]?\s*(?:ח\.?\s?פ\.?|ע\.?\s?מ\.?|ח"פ|ע"מ|ח״פ|ע״מ|עוסק מורשה|מס' עוסק|מספר עוסק|Company No\.?|Reg\.? No\.?|VAT No\.?)\s*:?\s*(\d{8,9})/gi;
-  if (kind !== 'income') { let mm; while ((mm = idRe.exec(t))) { const n = mm[1].trim(); if (!owners.some(o => lc(n).includes(o))) { taxId = mm[2].padStart(9, '0'); break; } } }
+  const idRe = /([א-תA-Za-z"'״.& -]{0,40}?)\s*(?:בע"מ|בע״מ|Ltd\.?)?\s*[-,|]?\s*(?:ח\.?\s?פ\.?|ע\.?\s?מ\.?|ח"פ|ע"מ|ח״פ|ע״מ|עוסק מורשה|מס' עוסק|מספר עוסק|Company No\.?|Reg\.? No\.?|VAT No\.?)\s*:?\s*(\d[\d\s-]{6,12}\d)/gi;
+  if (kind !== 'income') { let mm; while ((mm = idRe.exec(t))) { const n = mm[1].trim(); const id = mm[2].replace(/\D/g, ''); if (id.length >= 8 && id.length <= 9 && !owners.some(o => lc(n).includes(o))) { taxId = normTaxId(id); break; } } }
   const vague = !inv.supplier || /^(לא ידוע|greeninvoice|morning|gmail)$/i.test(inv.supplier) || /@/.test(inv.supplier);
   if (vague) {
     const re = /([א-תA-Za-z"'״.& -]{2,40}?)\s*(?:בע"מ|בע״מ|Ltd)?\s*[-,|]?\s*(?:ח\.?\s?פ\.?|ע\.?\s?מ\.?|ח"פ|ע"מ|עוסק מורשה|מס' עוסק)\s*:?\s*\d{8,9}/g;
     let m; while ((m = re.exec(t))) { const n = m[1].trim().replace(/^[-,|:\s]+/, ''); if (n.length >= 2 && !owners.some(o => lc(n).includes(o))) { supplier = n.slice(0, 60); break; } }
   }
   return { topic, kind, supplier, taxId };
+}
+// One form for a company number: digits only, 9 long (51-234567-8 = 512345678)
+export const normTaxId = s => { const d = String(s || '').replace(/\D/g, ''); return d.length >= 8 && d.length <= 9 ? d.padStart(9, '0') : ''; };
+// Suppliers with the same company number become one: the same name and number on all their files.
+// Files with no number read get it from another file of the same supplier name.
+export function mergeByTaxId(list, rules = {}) {
+  const idOfName = {}, names = {};
+  for (const x of list) {
+    const id = normTaxId(x.taxId); if (!id) continue;
+    if (x.supplier) { idOfName[normName(x.supplier)] = idOfName[normName(x.supplier)] || id; (names[id] = names[id] || {})[x.supplier] = (names[id]?.[x.supplier] || 0) + 1; }
+  }
+  // count names over every file of the supplier, including those found only by name
+  for (const id in names) names[id] = {};
+  for (const x of list) { const id = normTaxId(x.taxId) || idOfName[normName(x.supplier)]; if (id && x.supplier && names[id]) names[id][x.supplier] = (names[id][x.supplier] || 0) + 1 + (/[א-ת]/.test(x.supplier) ? 0.1 : 0); }
+  const nameOf = id => rules[`id:${id}`]?.name || Object.entries(names[id] || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+  const changes = [];
+  for (const x of list) {
+    if (x.manual && !x.taxId) continue;
+    const id = normTaxId(x.taxId) || idOfName[normName(x.supplier)] || '';
+    if (!id) continue;
+    const name = nameOf(id) || x.supplier, ch = {};
+    if (id !== x.taxId) ch.taxId = id;
+    if (name && name !== x.supplier) ch.supplier = name;
+    if (Object.keys(ch).length) changes.push({ id: x.id, ...ch });
+  }
+  return { changes, groups: Object.keys(names).length, idOfName };
 }
 // Keys of the supplier list: by ח.פ when known, otherwise by name
 export const normName = s => lc(s).replace(/בע"מ|בע״מ|ltd\.?|inc\.?|["'״׳.,]/g, '').replace(/\s+/g, ' ').trim();

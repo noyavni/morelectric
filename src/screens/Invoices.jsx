@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
-import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, classifyDoc, ruleKeys, ruleFor } from '../util.js';
+import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, normName } from '../util.js';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -135,7 +135,8 @@ export default function Invoices({ profile }) {
         {kind === 'income' && <p className="muted small kind-note">מסמכים שהפקת בחשבונית ירוקה (מורנינג) ועותק שלהם הגיע למייל. הם לא נכללים בהוצאות. ספק ששולח לך דרך חשבונית ירוקה מגיע לכאן גם הוא: פותחים ✎ ומעבירים להוצאות.</p>}
         {kind === 'income' && !list.length && <div className="empty">עוד אין כאן מסמכים מחשבונית ירוקה.</div>}
         {raw.length > 0 && <div className="row-gap" style={{ margin: '0 0 8px', alignItems: 'center' }}>
-          <SmartSort list={raw} profile={profile} onDone={load} />
+          <SmartSort list={raw} profile={profile} rules={rules} onDone={load} />
+          <MergeIds list={raw} rules={rules} onDone={load} />
           <CleanOld list={raw} onDone={load} />
         </div>}
         {list.length > 0 && <div className="chips" role="radiogroup" aria-label="סידור">
@@ -145,7 +146,10 @@ export default function Invoices({ profile }) {
         {by !== 'month' && (() => {
           // a supplier is one group even if its emails came under different names: grouped by ח.פ when known
           const nameOf = {}; list.forEach(x => { if (x.taxId && x.supplier && !nameOf[x.taxId]) nameOf[x.taxId] = ruleFor(x, rules)?.name || x.supplier; });
-          const key = x => by === 'sender' ? (x.taxId ? `id:${x.taxId}` : (x.supplier || x.fileName || 'לא ידוע')) : invTopicOf(x);
+          const { idOfName } = mergeByTaxId(list, rules);
+          const idOf = x => x.taxId || idOfName[normName(x.supplier)] || '';
+          list.forEach(x => { const id = idOf(x); if (id && !nameOf[id]) nameOf[id] = ruleFor({ taxId: id }, rules)?.name || x.supplier; });
+          const key = x => by === 'sender' ? (idOf(x) ? `id:${idOf(x)}` : (x.supplier || x.fileName || 'לא ידוע')) : invTopicOf(x);
           const groups = [...list.reduce((m, x) => m.set(key(x), [...(m.get(key(x)) || []), x]), new Map())]
             .map(([k, items]) => ({ k, items: items.slice().sort((a, b) => b.date.localeCompare(a.date)), total: items.reduce((t, x) => t + (x.amount || 0), 0) }))
             .sort((a, b) => b.items.length - a.items.length || a.k.localeCompare(b.k));
@@ -408,7 +412,7 @@ function SupplierRule({ title, items, rule, onDone }) {
 }
 
 // Reads every file (not only the sender's name) and sorts it again.
-function SmartSort({ list, profile, onDone }) {
+function SmartSort({ list, profile, rules, onDone }) {
   const toast = useToast();
   const [prog, setProg] = useState(null);
   const run = async () => {
@@ -419,7 +423,7 @@ function SmartSort({ list, profile, onDone }) {
       const x = todo[i]; setProg(`קורא ${i + 1} מתוך ${todo.length}…`);
       try {
         const r = await readInvoicePdf(await store.invoiceBlob(x), dateBounds(x));
-        const f = smartFields(x, r.text, profile);
+        const f = smartFields(x, r.text, profile, rules);
         const date = r.date || (x.date > soon() ? fallbackDay(x) : x.date);
         const upd = { ...f, ...(x.amount == null && r.amount ? { amount: r.amount } : {}), ...(date !== x.date ? { date } : {}), dateChecked: true };
         if (date !== x.date) changed++;
@@ -428,6 +432,10 @@ function SmartSort({ list, profile, onDone }) {
         await store.saveInvoice({ id: x.id, ...upd });
       } catch { failed++; }
     }
+    // then: one supplier per company number
+    const fresh = await store.listInvoices();
+    const { changes } = mergeByTaxId(fresh, rules);
+    for (const c of changes) await store.saveInvoice(c).catch(() => {});
     setProg(null); onDone();
     toast(`נקראו ${todo.length - failed} קבצים · ${changed} עודכנו${moved ? ` · ${moved} עברו בין הכנסות להוצאות` : ''}${failed ? ` · ${failed} לא נקראו` : ''}`);
   };
@@ -468,4 +476,20 @@ function DeleteBtn({ items, label, group, onDone }) {
         : <button className="linklike small" onClick={() => setSure(true)}>🗑 מחיקת כל {items.length === 1 ? 'הקובץ' : `${items.length} הקבצים`} בקבוצה</button>}
     </div>
   );
+}
+
+// All files with the same ח.פ under one supplier name (and the number added to files of that name that lack it).
+function MergeIds({ list, rules, onDone }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    const { changes, groups } = mergeByTaxId(list, rules);
+    if (!groups) { toast('עוד לא נמצאו מספרי ח.פ. מריצים קודם את המיון החכם.'); return; }
+    if (!changes.length) { toast(`הכול כבר מאוחד: ${groups} ספקים לפי ח.פ`); return; }
+    setBusy(true);
+    try { for (const c of changes) await store.saveInvoice(c); toast(`אוחד: ${changes.length} קבצים עודכנו · ${groups} ספקים לפי ח.פ`); onDone(); }
+    catch (e) { toast(e.message || 'האיחוד נכשל'); }
+    setBusy(false);
+  };
+  return <button className="small" disabled={busy} onClick={run}>{busy ? 'מאחד…' : '🔗 איחוד ספקים לפי ח.פ'}</button>;
 }
