@@ -35,6 +35,14 @@ Deno.serve(async req => {
   const { data: owner } = await db.from('profiles').select('id').eq('inbox_token', token).maybeSingle();
   if (!owner) return json({ error: 'unknown token' }, 403);
 
+  // A check from the script: is the key right, and what is already saved (by year of the invoice date)?
+  if (m.ping) {
+    const { data: rows } = await db.from('invoices').select('invoice_date').eq('owner', owner.id);
+    const byYear: Record<string, number> = {};
+    for (const r of rows || []) { const y = String(r.invoice_date).slice(0, 4); byYear[y] = (byYear[y] || 0) + 1; }
+    return json({ ok: true, total: (rows || []).length, byYear });
+  }
+
   const key = `gmail:${String(m.messageId || '').slice(0, 80)}:${Number(m.index) || 0}`;
   if (!m.messageId) return json({ error: 'missing messageId' }, 400);
   const { data: seen } = await db.from('invoices').select('id').eq('owner', owner.id).eq('source_key', key).maybeSingle();
