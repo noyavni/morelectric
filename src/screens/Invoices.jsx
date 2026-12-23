@@ -257,15 +257,21 @@ function GmailSetup({ profile }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
-  const token = profile?.inboxToken || (store.mode === 'local' ? 'demo-key-0000000000000000' : '');
+  const [token, setToken] = useState(profile?.inboxToken || '');
+  const [err, setErr] = useState('');
+  const start = async () => {
+    setOpen(!open); setErr('');
+    if (!token) { try { setToken(await store.ensureInboxToken()); } catch (e) { setErr(e.message || 'לא הצלחנו להכין מפתח'); } }
+  };
   let code = gmailScript(store.importUrl(), token);
   if (all) code = code.replace(GMAIL_QUERY, 'has:attachment filename:pdf');
   return (
     <>
       <p className="muted small" style={{ margin: '4px 0' }}>סקריפט קטן בתוך חשבון ה-Google שלך קורא את המיילים (קריאה בלבד), מוצא קבצי PDF ומכניס אותם לכאן, כל שעה. בפעם הראשונה הוא מושך גם את כל הישנים. הכול מסודר לפי חודש, לפי שולח ולפי נושא.</p>
       {store.mode === 'local' && <p className="demo-note">מצב הדגמה: הקבצים כאן הם דוגמאות. באתר האמיתי הסקריפט מכיל את המפתח הפרטי שלך.</p>}
-      {!token && <p className="err">חסר מפתח פרטי בפרופיל. מריצים שוב את schema.sql ב-Supabase ומרעננים.</p>}
-      <button className={open ? '' : 'pri'} onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'הסתרת ההוראות' : 'חיבור ה-Gmail שלי'}</button>
+      <button className={open ? '' : 'pri'} onClick={start} aria-expanded={open}>{open ? 'הסתרת ההוראות' : 'חיבור ה-Gmail שלי'}</button>
+      {err && <p className="err" role="alert">{err}</p>}
+      {open && !token && !err && <p className="muted small">מכין מפתח…</p>}
       {open && token && <ol className="howto small">
         <li>מה למשוך:
           <div className="seg" role="radiogroup" style={{ marginTop: 6 }}>

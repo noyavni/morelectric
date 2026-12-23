@@ -452,7 +452,19 @@ export async function uploadInvoice(file, meta) {
   if (error) throw error;
   return invFromRow(data);
 }
-// Where the Gmail script sends invoices, and the owner's private key for it
+// The owner's private key for the Gmail script. Made here if the profile has none yet.
+export async function ensureInboxToken() {
+  if (!sb) return 'demo-key-0000000000000000';
+  const user = await getUser();
+  const { data: cur, error: e1 } = await sb.from('profiles').select('inbox_token').eq('id', user.id).maybeSingle();
+  if (e1) throw new Error(/inbox_token/.test(e1.message) ? 'צריך להריץ שוב את schema.sql ב-Supabase' : e1.message);
+  if (cur?.inbox_token) return cur.inbox_token;
+  const t = (globalThis.crypto?.randomUUID?.() || `${uid()}${uid()}${uid()}`).replace(/-/g, '');
+  const { error } = await sb.from('profiles').update({ inbox_token: t }).eq('id', user.id);
+  if (error) throw error;
+  return t;
+}
+// Where the Gmail script sends invoices
 export const importUrl = () => sb ? `${URL}/functions/v1/invoices-import` : 'https://<הפרויקט>.supabase.co/functions/v1/invoices-import';
 export async function invoiceBlob(inv) {
   if (!sb) { const b = await idbDo('readonly', s => s.get(inv.path)); if (!b) throw new Error('הקובץ חסר'); return b; }
