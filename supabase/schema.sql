@@ -184,6 +184,43 @@ begin
   return v;
 end $$;
 
+-- Handing a job to a colleague: the colleague gets a private link (transferred_to->>'token').
+-- Opening it marks the message as seen; the colleague accepts or declines, and the owner sees the answer.
+-- The client's name and phone are shown to the colleague only after accepting.
+create or replace function public_transfer(p_token text)
+returns table (business text, owner_phone text, colleague text, day date, start_time time, end_time time,
+               what text, note text, address text, client_name text, client_phone text, state text, status text)
+language plpgsql security definer set search_path = public as $$
+begin
+  update jobs set transferred_to = transferred_to || jsonb_build_object('state', 'seen', 'seenAt', now())
+  where transferred_to->>'token' = p_token and coalesce(transferred_to->>'state', 'sent') = 'sent';
+  return query
+  select p.name, p.phone, j.transferred_to->>'name', j.day, j.start_time, j.end_time,
+         coalesce(nullif(j.title, ''), j.note), case when nullif(j.title, '') is not null then j.note end, j.address,
+         case when j.transferred_to->>'state' = 'accepted' then j.client_name end,
+         case when j.transferred_to->>'state' = 'accepted' then j.phone end,
+         j.transferred_to->>'state', j.status
+  from jobs j join profiles p on p.id = j.owner
+  where j.transferred_to->>'token' = p_token;
+end $$;
+
+create or replace function transfer_respond(p_token text, p_accept boolean, p_note text default '')
+returns text language plpgsql security definer set search_path = public as $$
+declare v text;
+begin
+  update jobs set
+    transferred_to = transferred_to || jsonb_build_object('state', case when p_accept then 'accepted' else 'declined' end,
+                     'answeredAt', now(), 'note', left(coalesce(p_note, ''), 300), 'ack', false),
+    status = case when p_accept then 'transferred' else status end
+  where transferred_to->>'token' = p_token and coalesce(transferred_to->>'state', 'sent') in ('sent', 'seen')
+    and status in ('pending', 'approved')
+  returning transferred_to->>'state' into v;
+  if v is null then raise exception 'not open'; end if;
+  return v;
+end $$;
+
+grant execute on function public_transfer(text), transfer_respond(text, boolean, text) to anon, authenticated;
+
 grant execute on function public_profile(text), public_busy(text, date, date),
   book_request(text, date, time, time, text, text, text, text, jsonb, text),
   public_quote(uuid), quote_respond(uuid, boolean) to anon, authenticated;

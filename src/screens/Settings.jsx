@@ -102,6 +102,16 @@ export function Colleagues({ list, onChange }) {
     onChange([...list, { id: uid(), name: n.name.trim(), trade: n.trade.trim(), phone: n.phone.trim() }]);
     setN({ name: '', trade: '', phone: '' }); setE('');
   };
+  // Pick from the phone's contacts (Chrome on Android; other browsers type it in)
+  const canPick = typeof navigator !== 'undefined' && 'contacts' in navigator && typeof window !== 'undefined' && 'ContactsManager' in window;
+  const pick = async () => {
+    try {
+      const [c] = await navigator.contacts.select(['name', 'tel'], { multiple: false });
+      if (!c) return;
+      const tel = String(c.tel?.[0] || '').replace(/[^\d+]/g, '').replace(/^\+972/, '0');
+      setN({ ...n, name: c.name?.[0] || n.name, phone: tel || n.phone }); setE('');
+    } catch { setE('לא הצלחנו לפתוח את אנשי הקשר. אפשר להקליד ידנית.'); }
+  };
   return (
     <div className="colls">
       {list.map(c => (
@@ -116,6 +126,7 @@ export function Colleagues({ list, onChange }) {
         <input aria-label="טלפון הקולגה" type="tel" inputMode="tel" placeholder="טלפון" value={n.phone} onChange={x => setN({ ...n, phone: x.target.value })} />
         <button type="button" onClick={add}>הוספה</button>
       </div>
+      {canPick && <button type="button" className="ghost" onClick={pick}>📇 בחירה מאנשי הקשר בטלפון</button>}
       {e && <p className="err" role="alert">{e}</p>}
     </div>
   );

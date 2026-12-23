@@ -178,6 +178,38 @@ export function watchJobs(cb) {
   return () => sb.removeChannel(ch);
 }
 
+// ---------- colleague's link for a handed-over job (no login) ----------
+const asTransfer = (j, p) => {
+  const t = j.transferTo || {}, ok = t.state === 'accepted';
+  return { business: p.name, ownerPhone: p.phone, colleague: t.name, day: j.day, start: j.start, duration: j.duration,
+    what: j.title || j.note || '', note: j.title ? j.note || '' : '', address: j.address || '',
+    clientName: ok ? j.clientName : '', clientPhone: ok ? j.phone : '', state: t.state || 'sent', status: j.status };
+};
+export async function publicTransfer(token) {
+  if (!sb) {
+    const j = local.jobs.find(x => x.transferTo?.token === token); if (!j) return null;
+    if ((j.transferTo.state || 'sent') === 'sent') { j.transferTo = { ...j.transferTo, state: 'seen', seenAt: new Date().toISOString() }; saveLocal(); }
+    return asTransfer(j, local.profile);
+  }
+  const { data, error } = await sb.rpc('public_transfer', { p_token: token });
+  if (error) throw error;
+  const r = data?.[0]; if (!r) return null;
+  return { business: r.business, ownerPhone: r.owner_phone, colleague: r.colleague, ...fromTimes(r.day, r.start_time, r.end_time),
+    what: r.what || '', note: r.note || '', address: r.address || '', clientName: r.client_name || '', clientPhone: r.client_phone || '', state: r.state || 'sent', status: r.status };
+}
+export async function transferRespond(token, accept, note = '') {
+  if (!sb) {
+    const j = local.jobs.find(x => x.transferTo?.token === token);
+    if (!j || !['sent', 'seen'].includes(j.transferTo.state || 'sent') || !['pending', 'approved'].includes(j.status)) throw new Error('not open');
+    j.transferTo = { ...j.transferTo, state: accept ? 'accepted' : 'declined', answeredAt: new Date().toISOString(), note: String(note).slice(0, 300), ack: false };
+    if (accept) j.status = 'transferred';
+    saveLocal(); listeners.forEach(f => f()); return j.transferTo.state;
+  }
+  const { data, error } = await sb.rpc('transfer_respond', { p_token: token, p_accept: accept, p_note: note });
+  if (error) throw error;
+  return data;
+}
+
 // ---------- public booking page (no login) ----------
 export async function publicProfile(slug) {
   if (!sb) return local.profile.slug === slug ? { name: local.profile.name, trade: local.profile.trade, hours: local.profile.hours } : null;

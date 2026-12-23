@@ -3,7 +3,7 @@ import * as store from '../store.js';
 import { Sheet, MessageSheet, useToast, Logo, copy, Attachments } from '../components.jsx';
 import MorningDoc, { MorningDocs } from './MorningDoc.jsx';
 import { Colleagues } from './Settings.jsx';
-import { DAY_NAMES, addDays, today, parseDay, dayLabel, hh, durText, hoursFor, holding, isPast, overlaps, room, freeHours, confirmText, reminderText, waLink, colleagueText, transferClientText, money, phoneKey, catIcon, categoryOf } from '../util.js';
+import { DAY_NAMES, addDays, today, parseDay, dayLabel, hh, durText, hoursFor, holding, isPast, overlaps, room, freeHours, confirmText, reminderText, waLink, colleagueText, transferClientText, transferUrl, transferState, TRANSFER_STATES, uid, money, phoneKey, catIcon, categoryOf } from '../util.js';
 
 export default function Calendar({ profile, jobs, clients = [], reload, setProfile }) {
   const favs = new Set(clients.filter(c => c.favorite).map(c => c.key));
@@ -81,6 +81,7 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
         </div>
       </header>
       <main>
+        <TransferAnswers jobs={jobs} profile={profile} reload={reload} onMessage={setMsg} onTransfer={setTransfer} />
         <div className="cols">
           <section aria-label="סדר היום">
             {(dayBlocks.length > 0 || canBlockDay) && (
@@ -150,6 +151,7 @@ export function JobCard({ job, onOpen, fav }) {
       {(job.clientName || job.phone) && <p>{[job.clientName, job.phone].filter(Boolean).join(' · ')}</p>}
       {job.address && <p>{job.address}</p>}
       {job.attachments?.length > 0 && <p>📎 {job.attachments.length === 1 ? (job.attachments[0].type === 'video' ? 'סרטון מצורף' : 'תמונה מצורפת') : `${job.attachments.length} קבצים מצורפים`}</p>}
+      {transferState(job) && <p className={`tr-line tr-${transferState(job)}`}>↗ {job.transferTo.name}: {TRANSFER_STATES[transferState(job)]}</p>}
       {job.price != null && job.quoteStatus && <p>{money(job.price)} · {job.quoteStatus === 'accepted' ? 'הלקוח אישר' : job.quoteStatus === 'declined' ? 'הלקוח דחה' : 'ממתין ללקוח'}</p>}
     </button>
   );
@@ -216,10 +218,11 @@ function JobSheet({ job, profile, jobs, onClose, reload, onMessage, onTransfer, 
       {job.note && <div className="msg">״{job.note}״</div>}
       <Attachments list={job.attachments} />
       <MorningDocs job={job} />
+      <TransferPanel job={job} profile={profile} reload={reload} onMessage={m => { onClose(); onMessage(m); }} onTransfer={onTransfer} />
       <div className="row-gap">
         {job.phone && <button className="pri" onClick={() => { onClose(); onMessage({ title: `הודעה ל${job.clientName || 'לקוח'}`, text: job.day === addDays(today(), 1) ? reminderText(profile, job) : confirmText(profile, job), phone: job.phone }); }}>הודעה ללקוח</button>}
         {!isBlock && <button className="morning-btn" onClick={() => onMorning(job)}>🧾 חשבונית / קבלה</button>}
-        {!isBlock && <button onClick={() => onTransfer(job)}>העברה לקולגה</button>}
+        {!isBlock && !['sent', 'seen'].includes(transferState(job)) && <button onClick={() => onTransfer(job)}>העברה לקולגה</button>}
         {job.address && <a className="btn" href={`https://waze.com/ul?q=${encodeURIComponent(job.address)}`} target="_blank" rel="noopener">ניווט</a>}
         <button className="danger" onClick={remove}>{isBlock ? 'הסרת החסימה' : 'ביטול העבודה'}</button>
         <button className="ghost" onClick={onClose}>סגירה</button>
@@ -279,6 +282,65 @@ function BlockDaysSheet({ open, from, profile, jobs, onClose, reload }) {
 
 // Hand a booked job to a colleague: pick or add a colleague, confirm, then send two ready messages:
 // the job details to the colleague and the colleague's details to the client.
+const firstOf = n => String(n || '').trim().split(/\s+/)[0];
+const when = iso => { if (!iso) return ''; const d = new Date(iso); return `${d.getDate()}.${d.getMonth() + 1} ${d.toTimeString().slice(0, 5)}`; };
+
+// The hand-over of one job: where it stands, and what to do next.
+function TransferPanel({ job, profile, reload, onMessage, onTransfer }) {
+  const toast = useToast();
+  const st = transferState(job); if (!st) return null;
+  const t = job.transferTo;
+  const cancel = async () => {
+    try { await store.saveJob({ ...job, transferTo: null, status: job.status === 'transferred' ? 'approved' : job.status }); reload(); toast('ההעברה בוטלה. העבודה נשארת אצלך'); }
+    catch (e) { toast(e.message || 'הביטול נכשל'); }
+  };
+  const resend = colleagueText(profile, job, t, transferUrl(t.token));
+  return (
+    <div className={`tr-panel tr-${st}`}>
+      <b>↗ העברה ל{t.name}: {TRANSFER_STATES[st]}</b>
+      <ol className="tr-steps">
+        <li className="on">נשלח{t.sentAt ? ` · ${when(t.sentAt)}` : ''}</li>
+        <li className={st !== 'sent' ? 'on' : ''}>ההודעה נפתחה{t.seenAt ? ` · ${when(t.seenAt)}` : ''}</li>
+        <li className={st === 'accepted' || st === 'declined' ? 'on' : ''}>{st === 'declined' ? 'לא יכול' : 'אישר'}{t.answeredAt ? ` · ${when(t.answeredAt)}` : ''}</li>
+      </ol>
+      {t.note && <p className="msg">״{t.note}״</p>}
+      <div className="row-gap" style={{ marginTop: 6 }}>
+        {st === 'accepted' && job.phone && <button className="pri" onClick={() => onMessage({ title: `עדכון ל${job.clientName || 'לקוח'}`, text: transferClientText(profile, job, t), phone: job.phone })}>הודעה ללקוח על {firstOf(t.name)}</button>}
+        {(st === 'sent' || st === 'seen') && <a className="btn" href={waLink(t.phone, resend)} target="_blank" rel="noopener">תזכורת ל{firstOf(t.name)}</a>}
+        {st === 'declined' && <button onClick={() => onTransfer(job)}>העברה לקולגה אחר</button>}
+        {st !== 'accepted' && <button className="ghost" onClick={cancel}>{st === 'declined' ? 'העבודה נשארת אצלי' : 'ביטול ההעברה'}</button>}
+      </div>
+    </div>
+  );
+}
+
+// Answers from colleagues that the owner hasn't seen yet, at the top of the calendar.
+function TransferAnswers({ jobs, profile, reload, onMessage, onTransfer }) {
+  const toast = useToast();
+  const list = jobs.filter(j => ['accepted', 'declined'].includes(transferState(j)) && !j.transferTo.ack);
+  if (!list.length) return null;
+  const ack = async (j, patch = {}) => {
+    try { await store.saveJob({ ...j, ...patch, transferTo: patch.transferTo === null ? null : { ...j.transferTo, ack: true } }); reload(); }
+    catch (e) { toast(e.message || 'השמירה נכשלה'); }
+  };
+  return (
+    <section className="tr-answers" aria-label="תשובות על העברות">
+      {list.map(j => { const t = j.transferTo, ok = t.state === 'accepted'; return (
+        <div key={j.id} className={`tr-panel tr-${t.state}`} role="status">
+          <b>{ok ? `✓ ${t.name} אישר את העבודה` : `✗ ${t.name} לא יכול לקחת את העבודה`}</b>
+          <p className="small" style={{ margin: '2px 0' }}>{j.title || j.note || 'עבודה'} · {dayLabel(j.day)}, {hh(j.start)}{j.clientName ? ` · ${j.clientName}` : ''}</p>
+          {t.note && <p className="msg">״{t.note}״</p>}
+          <div className="row-gap" style={{ marginTop: 6 }}>
+            {ok && j.phone && <button className="pri" onClick={() => { ack(j); onMessage({ title: `עדכון ל${j.clientName || 'לקוח'}`, text: transferClientText(profile, j, t), phone: j.phone }); }}>הודעה ללקוח על {firstOf(t.name)}</button>}
+            {!ok && <button className="pri" onClick={() => { ack(j, { transferTo: null }); onTransfer({ ...j, transferTo: null }); }}>העברה לקולגה אחר</button>}
+            {!ok && <button onClick={() => ack(j, { transferTo: null })}>העבודה נשארת אצלי</button>}
+            {ok && <button className="ghost" onClick={() => ack(j)}>הבנתי</button>}
+          </div>
+        </div>); })}
+    </section>
+  );
+}
+
 function TransferSheet({ job, profile, setProfile, onClose, reload }) {
   const toast = useToast();
   const [pick, setPick] = useState(null);
@@ -299,32 +361,29 @@ function TransferSheet({ job, profile, setProfile, onClose, reload }) {
     if (!chosen) return;
     setBusy(true);
     const c = { name: chosen.name, trade: chosen.trade, phone: chosen.phone };
-    try { const saved = { ...job, status: 'transferred', transferTo: c }; await store.saveJob(saved); reload(); setDone({ job: saved, colleague: c }); }
+    const token = globalThis.crypto?.randomUUID?.() || `${uid()}${uid()}`;
+    const t = { ...c, token, state: 'sent', sentAt: new Date().toISOString() };
+    try { const saved = await store.saveJob({ ...job, transferTo: t }); reload(); setDone({ job: { ...job, ...saved, transferTo: t }, colleague: t }); }
     catch (e) { toast(e.message || 'ההעברה נכשלה'); setBusy(false); }
   };
   const close = () => { setDone(null); onClose(); };
 
   if (done) {
     const { job: j, colleague: c } = done;
-    const msgs = [
-      { key: 'c', to: `ל${c.name} (הקולגה)`, phone: c.phone, text: colleagueText(profile, j, c) },
-      ...(j.phone ? [{ key: 'k', to: `ל${j.clientName || 'לקוח'} (הלקוח)`, phone: j.phone, text: transferClientText(profile, j, c) }] : []),
-    ];
+    const text = colleagueText(profile, j, c, transferUrl(c.token));
     return (
-      <Sheet open onClose={close} label="העבודה הועברה">
-        <h3>העבודה הועברה ל{c.name}</h3>
-        <p className="muted" style={{ margin: '4px 0 0' }}>{dayLabel(j.day)}, {hh(j.start)}. השעה התפנתה ביומן שלך. נשאר לשלוח {msgs.length === 2 ? 'שתי הודעות' : 'הודעה'}:</p>
-        {msgs.map(m => (
-          <div className="card" key={m.key} style={{ marginTop: 12 }}>
-            <b>{sent[m.key] ? '✓ ' : ''}הודעה {m.to}</b>
-            <div className="msg">{m.text}</div>
-            <div className="row-gap" style={{ marginTop: 8 }}>
-              <a className={`btn ${sent[m.key] ? '' : 'pri'}`} href={waLink(m.phone, m.text)} target="_blank" rel="noopener" onClick={() => setSent(s => ({ ...s, [m.key]: true }))}>{sent[m.key] ? 'נשלח · שוב' : 'שליחה בוואטסאפ'}</a>
-              <button type="button" onClick={() => copy(m.text, toast)}>העתקה</button>
-            </div>
+      <Sheet open onClose={close} label="העברה לקולגה">
+        <h3>נשאר לשלוח ל{c.name}</h3>
+        <p className="muted" style={{ margin: '4px 0 0' }}>{dayLabel(j.day)}, {hh(j.start)}. בהודעה יש קישור לאישור. כשהקישור ייפתח וכשתגיע תשובה, זה יופיע ביומן. עד האישור השעה נשארת שמורה אצלך.</p>
+        <div className="card" style={{ marginTop: 12 }}>
+          <b>{sent.c ? '✓ ' : ''}הודעה ל{c.name}</b>
+          <div className="msg">{text}</div>
+          <div className="row-gap" style={{ marginTop: 8 }}>
+            <a className={`btn ${sent.c ? '' : 'pri'}`} href={waLink(c.phone, text)} target="_blank" rel="noopener" onClick={() => setSent(s => ({ ...s, c: true }))}>{sent.c ? 'נשלח · שוב' : 'שליחה בוואטסאפ'}</a>
+            <button type="button" onClick={() => copy(text, toast)}>העתקה</button>
           </div>
-        ))}
-        {!j.phone && <p className="small" style={{ color: 'var(--copper)' }}>ללקוח אין טלפון ביומן, אז צריך לעדכן אותו בדרך אחרת.</p>}
+        </div>
+        <p className="small muted">פרטי הלקוח לא מופיעים בהודעה. הם יופיעו בקישור אחרי האישור, ואז מעדכנים גם את הלקוח.</p>
         <div className="row-gap"><button className="ghost" onClick={close}>סיום</button></div>
       </Sheet>
     );
@@ -346,9 +405,9 @@ function TransferSheet({ job, profile, setProfile, onClose, reload }) {
       {(adding || !list.length)
         ? <div style={{ marginTop: 10 }}><Colleagues list={list} onChange={saveList} /></div>
         : <button type="button" className="ghost" style={{ marginTop: 8 }} onClick={() => setAdding(true)}>+ קולגה חדש/ה</button>}
-      <p className="muted small" style={{ margin: '12px 0 0' }}>אחרי האישור השעה תתפנה ביומן שלך, ויוכנו שתי הודעות: לקולגה עם פרטי העבודה וללקוח עם פרטי הקולגה.</p>
+      <p className="muted small" style={{ margin: '12px 0 0' }}>תוכן הודעה לקולגה עם פרטי העבודה וקישור לאישור. השעה תתפנה ביומן שלך רק כשהעבודה תאושר, ואז מעדכנים את הלקוח.</p>
       <div className="row-gap">
-        <button className="pri" disabled={!chosen || busy} onClick={confirm}>{chosen ? `אישור העברה ל${chosen.name}` : 'בחרו קולגה'}</button>
+        <button className="pri" disabled={!chosen || busy} onClick={confirm}>{chosen ? `שליחת בקשה ל${chosen.name}` : 'בחרו קולגה'}</button>
         <button type="button" onClick={onClose}>ביטול</button>
       </div>
     </Sheet>
