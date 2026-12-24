@@ -421,3 +421,31 @@ export function mergeByLogo(list, rules = {}) {
   }
   return { changes, merged, generic: generic.size };
 }
+
+// Recurring bills: a business whose invoices come at a steady pace (monthly, every two months…) is learned from its dates.
+// Its next invoice is expected one usual gap after the last; well past that, it is missing.
+// dates: 'YYYY-MM-DD'. Copies of one invoice (a forwarded email, a second file) a few days apart count once.
+const DAY = 864e5, dayNum = d => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / DAY, dayStr = n => new Date(n * DAY).toISOString().slice(0, 10);
+export function cadenceOf(dates) {
+  const ds = [...new Set(dates.filter(Boolean))].map(dayNum).sort((a, b) => a - b);
+  const one = []; for (const d of ds) if (!one.length || d - one[one.length - 1] > 10) one.push(d);
+  if (one.length < 3) return null;
+  const gaps = one.slice(1).map((d, i) => d - one[i]).sort((a, b) => a - b), m = gaps[Math.floor(gaps.length / 2)];
+  if (m < 20 || m > 100) return null;
+  // most gaps near the usual one (a month skipped here and there is fine)
+  const near = gaps.filter(g => g >= m * 0.6 && g <= m * 1.5 || Math.abs(g - 2 * m) <= m * 0.3).length;
+  if (near < Math.ceil(gaps.length * 0.7)) return null;
+  const last = one[one.length - 1], next = last + m;
+  return { every: m, label: m <= 40 ? 'חודשית' : m <= 70 ? 'כל חודשיים' : 'רבעונית', count: one.length, last: dayStr(last), next: dayStr(next), late: dayStr(next + Math.max(7, Math.round(m * 0.25))) };
+}
+// For every business in the list (by its folder name): its pace, and whether its next invoice is missing by `today`.
+export function recurringBills(list, today, nameOf = x => x.supplier) {
+  const by = {};
+  for (const x of list) {
+    if (invKindOf(x) !== 'expense' || notInvoice(`${x.subject || ''} ${x.fileName || ''}`)) continue;
+    const n = nameOf(x); if (!n || /@|לא ידוע|לא מזוהה/.test(n)) continue;
+    (by[n] = by[n] || []).push(x.date);
+  }
+  return Object.entries(by).map(([name, dates]) => { const c = cadenceOf(dates); return c && { name, ...c, missing: today > c.late }; })
+    .filter(Boolean).sort((a, b) => b.missing - a.missing || a.next.localeCompare(b.next));
+}

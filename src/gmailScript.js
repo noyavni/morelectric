@@ -1,4 +1,5 @@
 // The Google Apps Script the owner pastes into script.google.com, inside their own Google account.
+// It learns which bills come regularly and emails the owner when one is late.
 // It reads Gmail (gmail.readonly: it never changes or deletes an email), finds emails with invoice PDFs, names the business
 // by the same rules the app uses, skips files it already sent, and sends each new PDF to the 'invoices-import' function
 // with the owner's private key. Once a day; the first run takes everything from January of the chosen year, and continues
@@ -90,6 +91,53 @@ function print_(bytes) {
   return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes).map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join('').slice(0, 16);
 }
 
+// חשבוניות קבועות: התאריכים של כל עסק נשמרים, ומהם לומדים כל כמה זמן מגיעה ממנו חשבונית.
+// כשחשבונית קבועה מאחרת, נשלח אליך מייל אחד עליה (לא כל יום).
+function rec_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('rec') || '{}'); } catch (e) { return {}; } }
+function addRec_(rec, name, date) {
+  if (!name || /@|הכנסות|לא ידוע/.test(name)) return;
+  const d = Utilities.formatDate(date, 'Asia/Jerusalem', 'yyyy-MM-dd'), l = rec[name] = rec[name] || [];
+  if (l.indexOf(d) < 0) { l.push(d); l.sort(); if (l.length > 14) l.splice(0, l.length - 14); }
+}
+function saveRec_(rec) {
+  let names = Object.keys(rec).sort((a, b) => rec[b][rec[b].length - 1].localeCompare(rec[a][rec[a].length - 1]));
+  let txt = JSON.stringify(rec);
+  while (txt.length > 8500 && names.length) { delete rec[names.pop()]; txt = JSON.stringify(rec); }
+  PropertiesService.getScriptProperties().setProperty('rec', txt);
+}
+function cadence_(dates) {
+  const DAY = 864e5, num = d => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / DAY, str = n => new Date(n * DAY).toISOString().slice(0, 10);
+  const ds = dates.map(num).sort((a, b) => a - b), one = [];
+  ds.forEach(d => { if (!one.length || d - one[one.length - 1] > 10) one.push(d); });
+  if (one.length < 3) return null;
+  const gaps = one.slice(1).map((d, i) => d - one[i]).sort((a, b) => a - b), m = gaps[Math.floor(gaps.length / 2)];
+  if (m < 20 || m > 100) return null;
+  const near = gaps.filter(g => (g >= m * 0.6 && g <= m * 1.5) || Math.abs(g - 2 * m) <= m * 0.3).length;
+  if (near < Math.ceil(gaps.length * 0.7)) return null;
+  const last = one[one.length - 1];
+  return { every: m, last: str(last), next: str(last + m), late: str(last + m + Math.max(7, Math.round(m * 0.25))) };
+}
+// מה חסר היום, ועל מה עוד לא נשלחה התראה
+function missing_(rec) {
+  const props = PropertiesService.getScriptProperties();
+  let told = {}; try { told = JSON.parse(props.getProperty('told') || '{}'); } catch (e) {}
+  const today = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM-dd'), out = [];
+  Object.keys(rec).forEach(name => {
+    const c = cadence_(rec[name]);
+    if (c && today > c.late && told[name] !== c.next) { out.push([name, c]); told[name] = c.next; }
+  });
+  props.setProperty('told', JSON.stringify(told));
+  return out;
+}
+// בדיקה: אילו חשבוניות קבועות הסקריפט מכיר, ומתי הבאה של כל אחת. לא משנה כלום.
+function checkRecurring() {
+  const rec = rec_(), today = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM-dd');
+  Object.keys(rec).forEach(name => {
+    const c = cadence_(rec[name]);
+    console.log(name + ': ' + (c ? 'כל ' + c.every + ' ימים · אחרונה ' + c.last + ' · הבאה ' + c.next + (today > c.late ? ' · ⚠️ חסרה' : '') : 'לא קבועה (' + rec[name].length + ' חשבוניות)'));
+  });
+}
+
 // ממשיך לבד בעוד 10 דקות כשיש עוד מיילים (Google עוצר כל ריצה אחרי 6 דקות)
 function continueImport() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'continueImport').forEach(t => ScriptApp.deleteTrigger(t));
@@ -101,7 +149,7 @@ function importInvoices() {
   const since = props.getProperty('since');
   let start = Number(props.getProperty('start') || 0);
   const q = QUERY_ + ' after:' + (since || FROM_);
-  const began = Date.now(), seen = seen_(), fresh = [];
+  const began = Date.now(), seen = seen_(), fresh = [], rec = rec_();
   let saved = 0, dup = 0, skipped = 0, failed = 0, stop = '', more = false;
   try {
     while (true) {
@@ -130,8 +178,9 @@ function importInvoices() {
           });
           let b = {}; try { b = JSON.parse(res.getContentText() || '{}'); } catch (e) {}
           const code = res.getResponseCode();
-          if (b.saved) { saved++; seen[fp] = 1; fresh.push([Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'dd/MM/yyyy'), name || from, a.getName()]); }
-          else if (b.duplicate || b.skipped) { dup++; seen[fp] = 1; }
+          if (b.saved) { saved++; seen[fp] = 1; addRec_(rec, name, m.getDate()); fresh.push([Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'dd/MM/yyyy'), name || from, a.getName()]); }
+          else if (b.duplicate) { dup++; seen[fp] = 1; addRec_(rec, name, m.getDate()); }
+          else if (b.skipped) { dup++; seen[fp] = 1; }
           else if (code === 404 || code === 401 || code === 403 || code >= 500) throw new Error('STOP ' + code + ' ' + res.getContentText());
           else { failed++; console.log(code + ' ' + res.getContentText()); }
         });
@@ -147,26 +196,32 @@ function importInvoices() {
       : c === '403' ? 'המפתח בסקריפט לא מוכר. מעתיקים שוב את הקוד מהמערכת.' : 'המערכת לא ענתה (' + c + '). בדקו את הפונקציה invoices-import ב-Supabase.';
     console.log('המערכת לא קיבלה את הקבצים (' + e.message.slice(5, 120) + '). שום מייל לא סומן כטופל, והריצה הבאה תנסה שוב. ' + stop);
   }
-  saveSeen_(seen);
+  saveSeen_(seen); saveRec_(rec);
   if (more) ScriptApp.newTrigger('continueImport').timeBased().after(10 * 60 * 1000).create();
+  // רק אחרי שעבר על כל המיילים: אילו חשבוניות קבועות לא הגיעו
+  const late = more || stop ? [] : missing_(rec);
+  late.forEach(x => console.log('⚠️ חסרה חשבונית של ' + x[0] + ': הבאה הייתה צפויה ב-' + x[1].next));
   console.log('חשבוניות חדשות: ' + saved + ' · כבר היו במערכת: ' + dup + (skipped ? ' · לא חשבוניות (הצעות מחיר, הזמנות): ' + skipped : '') + (failed ? ' · נכשלו: ' + failed : '') + (more ? ' · יש עוד מיילים: ממשיך לבד בעוד 10 דקות' : ' · סיים'));
-  if (NOTIFY_ && (saved || failed || stop)) notify_(fresh, failed, stop, more);
+  if (NOTIFY_ && (saved || failed || stop || late.length)) notify_(fresh, failed, stop, more, late);
 }
 
 // מייל סיכום אליך בלבד
-function notify_(fresh, failed, stop, more) {
+function notify_(fresh, failed, stop, more, late) {
+  late = late || [];
+  const dmy = d => d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4);
   const me = Session.getEffectiveUser().getEmail();
   if (!me) return;
   const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
   const rows = fresh.slice(0, 60).map(r => '<tr><td>' + esc(r[0]) + '</td><td><b>' + esc(r[1]) + '</b></td><td>' + esc(r[2]) + '</td></tr>').join('');
   const html = '<div dir="rtl" style="font-family:Arial,sans-serif">'
     + (fresh.length ? '<p>נכנסו <b>' + fresh.length + '</b> חשבוניות חדשות למערכת:</p><table cellpadding="4" style="border-collapse:collapse">' + rows + '</table>' + (fresh.length > 60 ? '<p>ועוד ' + (fresh.length - 60) + '…</p>' : '') : '')
+    + late.map(x => '<p>⚠️ <b>לא הגיעה חשבונית של ' + esc(x[0]) + '</b>. היא מגיעה בערך כל ' + x[1].every + ' ימים, האחרונה הגיעה ב-' + dmy(x[1].last) + ' והבאה הייתה צפויה בסביבות ' + dmy(x[1].next) + '. כדאי לבדוק באתר של ' + esc(x[0]) + ' או בתיבת הדואר.</p>').join('')
     + (failed ? '<p>⚠️ ' + failed + ' קבצים לא נכנסו. הפרטים ביומן הביצוע של הסקריפט.</p>' : '')
     + (stop ? '<p>⚠️ ' + esc(stop) + '</p>' : '')
     + (more ? '<p>יש עוד מיילים ישנים: הסקריפט ממשיך לבד.</p>' : '')
     + (SITE_ ? '<p><a href="' + SITE_ + '#/invoices">פתיחת החשבוניות במערכת</a> · כדאי להריץ שם 🔎 מיון חכם.</p>' : '')
     + '</div>';
-  MailApp.sendEmail({ to: me, subject: stop ? 'MOR ELECTRIC: משיכת החשבוניות נעצרה' : 'MOR ELECTRIC: ' + fresh.length + ' חשבוניות חדשות', htmlBody: html, name: 'MOR ELECTRIC' });
+  MailApp.sendEmail({ to: me, subject: stop ? 'MOR ELECTRIC: משיכת החשבוניות נעצרה' : late.length && !fresh.length ? 'MOR ELECTRIC: חסרה חשבונית של ' + late.map(x => x[0]).join(', ') : 'MOR ELECTRIC: ' + fresh.length + ' חשבוניות חדשות' + (late.length ? ' · חסרה חשבונית של ' + late.map(x => x[0]).join(', ') : ''), htmlBody: html, name: 'MOR ELECTRIC' });
 }
 
 // בדיקה: כמה מיילים עם PDF יש, כמה מתאימים לחיפוש, ומה כבר שמור במערכת. לא משנה כלום.

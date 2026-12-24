@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
-import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo, isVagueSupplier, guessOwnerTaxId, ownerIdsOf, readBill, isBrand, usageText, companyDomain, nameFromDomain, energyByAmount, BRAND_IDS } from '../util.js';
+import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo, isVagueSupplier, guessOwnerTaxId, ownerIdsOf, readBill, isBrand, usageText, companyDomain, nameFromDomain, energyByAmount, BRAND_IDS, recurringBills } from '../util.js';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -164,6 +164,7 @@ export default function Invoices({ profile }) {
         {kind === 'income' && <p className="muted small kind-note">מסמכים שהפקת בחשבונית ירוקה (מורנינג) ועותק שלהם הגיע למייל. הם לא נכללים בהוצאות. ספק ששולח לך דרך חשבונית ירוקה מגיע לכאן גם הוא: פותחים ✎ ומעבירים להוצאות.</p>}
         {kind === 'income' && !list.length && <div className="empty">עוד אין כאן מסמכים מחשבונית ירוקה.</div>}
         {raw.length > 0 && <OwnerNumber list={raw} rules={rules} onDone={load} />}
+        {raw.length > 0 && <Recurring list={raw} />}
         {raw.length > 0 && <div className="row-gap" style={{ margin: '0 0 8px', alignItems: 'center' }}>
           <SmartSort list={raw} profile={profile} rules={rules} onDone={load} />
           <MergeIds list={raw} rules={rules} onDone={load} />
@@ -630,6 +631,32 @@ function OwnerNumber({ list, rules, onDone }) {
       <div className="row-gap">
         <button className="pri" disabled={busy} onClick={yes}>{busy ? 'שומר…' : 'כן, זה המספר שלי'}</button>
       </div>
+    </div>
+  );
+}
+
+// Recurring bills, learned from the dates of each business's invoices; a missing one is shown first.
+function Recurring({ list }) {
+  const [open, setOpen] = useState(false);
+  const bills = recurringBills(list, today());
+  if (!bills.length) return null;
+  const missing = bills.filter(b => b.missing);
+  return (
+    <div className="recurring">
+      {missing.map(b => (
+        <div className="due" role="alert" key={b.name}>
+          <span>⚠️ <b>חסרה חשבונית של {b.name}</b>: היא מגיעה {b.label === 'חודשית' ? 'כל חודש' : b.label}, והאחרונה הייתה ב-{shortDate(b.last)}. הבאה הייתה צפויה בסביבות {shortDate(b.next)}.</span>
+        </div>
+      ))}
+      <button className="ghost small" aria-expanded={open} onClick={() => setOpen(!open)}>🔁 חשבוניות קבועות: {bills.length}{missing.length ? ` · ${missing.length} חסרות` : ' · הכול הגיע'} {open ? '▲' : '▼'}</button>
+      {open && <ul className="rec-list">
+        {bills.map(b => (
+          <li key={b.name}>
+            <b>{b.name}</b> <span className="muted small">· {b.label} · {b.count} חשבוניות · אחרונה {shortDate(b.last)} · </span>
+            {b.missing ? <span className="rec-miss">חסרה (צפויה {shortDate(b.next)})</span> : <span className="muted small">הבאה בסביבות {shortDate(b.next)}</span>}
+          </li>
+        ))}
+      </ul>}
     </div>
   );
 }
