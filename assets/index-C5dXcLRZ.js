@@ -110,7 +110,7 @@ ${d.map(p=>`${String(p).padStart(10,"0")} 00000 n
 << /Size ${c.length+1} /Root 1 0 R >>
 startxref
 ${h}
-%%EOF`,new Blob([Uint8Array.from(u,p=>p.charCodeAt(0)&255)],{type:"application/pdf"})}const AS=Object.freeze(Object.defineProperty({__proto__:null,dHash:Kg,demoPdf:OS,readInvoicePdf:yo,readInvoiceText:Vg},Symbol.toStringTag,{value:"Module"})),Gg='has:attachment filename:pdf (חשבונית OR "חשבונית מס" OR "חשבונית זיכוי" OR קבלה OR invoice OR receipt) -subject:"הצעת מחיר" -subject:"תעודת משלוח"',$S=(e,t,n=2026)=>`// MOR ELECTRIC: משיכת חשבוניות מה-Gmail למערכת. קריאה בלבד: הסקריפט לא שולח, לא מוחק ולא משנה שום מייל.
+%%EOF`,new Blob([Uint8Array.from(u,p=>p.charCodeAt(0)&255)],{type:"application/pdf"})}const AS=Object.freeze(Object.defineProperty({__proto__:null,dHash:Kg,demoPdf:OS,readInvoicePdf:yo,readInvoiceText:Vg},Symbol.toStringTag,{value:"Module"})),Gg='has:attachment filename:pdf (חשבונית OR "חשבונית מס" OR "חשבונית זיכוי" OR קבלה OR חשבון OR "חשבון חשמל" OR "חשבון מים" OR "דרישת תשלום" OR invoice OR receipt OR bill OR from:iec.co.il OR from:mei-sharon.co.il) -subject:"הצעת מחיר" -subject:"תעודת משלוח"',$S=(e,t,n=2026)=>`// MOR ELECTRIC: משיכת חשבוניות מה-Gmail למערכת. קריאה בלבד: הסקריפט לא שולח, לא מוחק ולא משנה שום מייל.
 const URL_ = '${e}';
 const TOKEN_ = '${t}'; // המפתח הפרטי שלך. לא לשתף.
 // אילו מיילים נחשבים חשבוניות. אפשר להוסיף שמות של ספקים, למשל: OR from:bezeq.co.il
