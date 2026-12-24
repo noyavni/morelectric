@@ -175,9 +175,13 @@ export default function Invoices({ profile }) {
         </div>}
         {by !== 'month' && (() => {
           // a supplier is one group even if its emails came under different names: grouped by ח.פ when known
-          const nameOf = {}; list.forEach(x => { if (x.taxId && x.supplier && !nameOf[x.taxId]) nameOf[x.taxId] = ruleFor(x, rules)?.name || x.supplier; });
-          const { idOfName } = mergeByTaxId(list, rules);
-          const idOf = x => x.taxId || idOfName[normName(x.supplier)] || '';
+          // the owner's own number is on their documents and on suppliers' invoices to them: never a folder
+          const mineIds = new Set([...ownerIdsOf(rules), guessOwnerTaxId(raw || list)?.id].filter(Boolean));
+          const rulesMine = { ...rules }; mineIds.forEach(id => { rulesMine[`owner:${id}`] = rulesMine[`owner:${id}`] || { name: '' }; });
+          const tid = x => (mineIds.has(x.taxId) ? '' : x.taxId);
+          const nameOf = {}; list.forEach(x => { if (tid(x) && x.supplier && !nameOf[x.taxId]) nameOf[x.taxId] = ruleFor(x, rules)?.name || x.supplier; });
+          const { idOfName } = mergeByTaxId(list, rulesMine);
+          const idOf = x => tid(x) || idOfName[normName(x.supplier)] || '';
           list.forEach(x => { const id = idOf(x); if (id && !nameOf[id]) nameOf[id] = ruleFor({ taxId: id }, rules)?.name || x.supplier; });
           const key = x => by === 'sender' ? (idOf(x) ? `id:${idOf(x)}` : (x.supplier || x.fileName || 'לא ידוע')) : invTopicOf(x);
           const groups = [...list.reduce((m, x) => m.set(key(x), [...(m.get(key(x)) || []), x]), new Map())]
