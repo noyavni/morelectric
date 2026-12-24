@@ -26,7 +26,7 @@ export default function Invoices({ profile }) {
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState('');
   const [howTo, setHowTo] = useState(false);
-  const [by, setBy] = useState('month');         // month | sender | topic
+  const [by, setBy] = useState('sender');        // sender (a folder per business, the default) | month | topic
   const [openGroup, setOpenGroup] = useState(null);
   const [wa, setWa] = useState(''); // WhatsApp link after the ZIP was downloaded
   const fileRef = useRef();
@@ -170,7 +170,7 @@ export default function Invoices({ profile }) {
           <CleanOld list={raw} onDone={load} />
         </div>}
         {list.length > 0 && <div className="chips" role="radiogroup" aria-label="סידור">
-          {[['month', '📅 לפי חודש'], ['sender', '📁 תיקייה לכל עסק'], ['topic', '🗂️ לפי נושא']].map(([k, t]) =>
+          {[['sender', '📁 תיקייה לכל עסק'], ['month', '📅 לפי חודש'], ['topic', '🗂️ לפי נושא']].map(([k, t]) =>
             <button key={k} role="radio" aria-checked={by === k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setOpenGroup(null); }}>{t}</button>)}
         </div>}
         {by !== 'month' && (() => {
