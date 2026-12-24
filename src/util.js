@@ -214,3 +214,26 @@ const NOT_INVOICE_RE = /הצעת מחיר|הצעות מחיר|quotation|\bquote\
 const INVOICE_RE = /חשבונית מס|חשבונית זיכוי|זיכוי|קבלה|tax invoice|credit note|receipt|invoice(?! request)/i;
 export const notInvoice = (subjectOrHead = '') => NOT_INVOICE_RE.test(subjectOrHead) && !/חשבונית מס|חשבונית זיכוי|tax invoice|credit note/i.test(subjectOrHead);
 export const invKindOf = x => x.kind || (notInvoice(`${x.subject || ''} ${x.fileName || ''}`) ? 'other' : INCOME_RE.test(`${x.sender || ''} ${x.supplier || ''} ${x.subject || ''}`) ? 'income' : 'expense');
+
+// ---------- Logos ----------
+// Fingerprints (64-bit, hex) of the images in a document. Close fingerprints = the same logo.
+export const hashDistance = (a, b) => { let d = 0; for (let i = 0; i < 16; i++) { let x = parseInt(a[i], 16) ^ parseInt(b[i], 16); while (x) { d += x & 1; x >>= 1; } } return d; };
+const LOGO_NEAR = 6; // of 64 bits
+// Which known supplier has this logo? Only an answer when the logo points to one supplier
+// (a card-company or "paid with" image on many suppliers' invoices identifies nobody).
+export function supplierByLogo(logos, list, selfId) {
+  if (!logos?.length) return null;
+  const found = new Map();
+  for (const x of list) {
+    if (x.id === selfId || !x.logos?.length || !(x.taxId || x.supplier)) continue;
+    if (!/[^\s]/.test(x.supplier || '') && !x.taxId) continue;
+    if (x.logos.some(a => logos.some(b => hashDistance(a, b) <= LOGO_NEAR))) {
+      const k = x.taxId ? `id:${x.taxId}` : `name:${normName(x.supplier)}`;
+      const cur = found.get(k) || { taxId: x.taxId || '', supplier: x.supplier || '', kind: x.kind || '', n: 0 };
+      cur.n++; if (!cur.taxId && x.taxId) cur.taxId = x.taxId; found.set(k, cur);
+    }
+  }
+  // the same business under a number and under its name counts once
+  const byName = new Map(); for (const v of found.values()) byName.set(v.taxId || normName(v.supplier), v);
+  return byName.size === 1 ? [...byName.values()][0] : null;
+}

@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
-import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, normName } from '../util.js';
+import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, normName, supplierByLogo } from '../util.js';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -44,7 +44,7 @@ export default function Invoices({ profile }) {
       for (const inv of todo) {
         try {
           const r = await readInvoicePdf(await store.invoiceBlob(inv), dateBounds(inv));
-          await store.saveInvoice({ id: inv.id, date: r.date || fallbackDay(inv), dateChecked: true, ...(inv.amount == null && r.amount ? { amount: r.amount } : {}), ...smartFields(inv, r.text, profile, rulesRef.current) });
+          await store.saveInvoice({ id: inv.id, date: r.date || fallbackDay(inv), dateChecked: true, ...(inv.amount == null && r.amount ? { amount: r.amount } : {}), ...(({ byLogo, ...f }) => f)(smartFields(inv, r, profile, rulesRef.current, raw)) });
         } catch { await store.saveInvoice({ id: inv.id, dateChecked: true }).catch(() => {}); }
       }
       if (!off) load();
@@ -107,6 +107,29 @@ export default function Invoices({ profile }) {
     } catch (x) { toast(x.message || 'ההכנה נכשלה'); }
     setBusy('');
   };
+  // A folder per business: "<business>/<date>_<business>_<n>.pdf", oldest first, and a list of all files.
+  const downloadFolders = async (folders, k) => {
+    setBusy('מכין תיקיות…');
+    try {
+      const files = {}, root = k === 'income' ? 'הכנסות לפי עסק' : k === 'other' ? 'לא חשבוניות לפי עסק' : 'חשבוניות לפי עסק';
+      const rows = [['תיקייה', 'מספר', 'תאריך', 'עסק', 'ח.פ', 'נושא', 'סכום', 'קובץ'].join(',')];
+      const used = new Set();
+      for (const f of folders) {
+        let dir = safe(f.name) || 'ללא שם'; while (used.has(dir)) dir += '_'; used.add(dir);
+        for (const [i, x] of f.items.entries()) {
+          const no = String(i + 1).padStart(2, '0'), name = `${x.date}_${safe(f.name) || 'עסק'}_${no}.pdf`;
+          files[`${root}/${dir}/${name}`] = new Uint8Array(await (await store.invoiceBlob(x)).arrayBuffer());
+          rows.push([`"${dir}"`, no, shortDate(x.date), `"${safe(x.supplier)}"`, x.taxId || '', invTopic(invTopicOf(x))[1], x.amount ?? '', `"${name}"`].join(','));
+        }
+      }
+      files[`${root}/רשימה.csv`] = new TextEncoder().encode('\ufeff' + rows.join('\n'));
+      const zip = new File([zipSync(files, { level: 0 })], `${folders.length === 1 ? safe(folders[0].name) : root}.zip`, { type: 'application/zip' });
+      if (framed) { toast('בהדגמה בתוך Claude אי אפשר להוריד קבצים. באתר עצמו התיקיות יורדו כקובץ ZIP.'); setBusy(''); return; }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(zip); a.download = zip.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast(folders.length === 1 ? `התיקייה של ${folders[0].name} ירדה` : `${folders.length} תיקיות ירדו בקובץ אחד`);
+    } catch (e) { toast(e.message || 'ההכנה נכשלה'); }
+    setBusy('');
+  };
   const unsend = async m => { await store.setMonthSent(m, false); setSent(s => s.filter(x => x !== m)); };
 
   return (
@@ -146,7 +169,7 @@ export default function Invoices({ profile }) {
           <CleanOld list={raw} onDone={load} />
         </div>}
         {list.length > 0 && <div className="chips" role="radiogroup" aria-label="סידור">
-          {[['month', '📅 לפי חודש'], ['sender', '🏷️ לפי שולח'], ['topic', '🗂️ לפי נושא']].map(([k, t]) =>
+          {[['month', '📅 לפי חודש'], ['sender', '📁 תיקייה לכל עסק'], ['topic', '🗂️ לפי נושא']].map(([k, t]) =>
             <button key={k} role="radio" aria-checked={by === k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setOpenGroup(null); }}>{t}</button>)}
         </div>}
         {by !== 'month' && (() => {
@@ -157,16 +180,21 @@ export default function Invoices({ profile }) {
           list.forEach(x => { const id = idOf(x); if (id && !nameOf[id]) nameOf[id] = ruleFor({ taxId: id }, rules)?.name || x.supplier; });
           const key = x => by === 'sender' ? (idOf(x) ? `id:${idOf(x)}` : (x.supplier || x.fileName || 'לא ידוע')) : invTopicOf(x);
           const groups = [...list.reduce((m, x) => m.set(key(x), [...(m.get(key(x)) || []), x]), new Map())]
-            .map(([k, items]) => ({ k, items: items.slice().sort((a, b) => b.date.localeCompare(a.date)), total: items.reduce((t, x) => t + (x.amount || 0), 0) }))
-            .sort((a, b) => b.items.length - a.items.length || a.k.localeCompare(b.k));
-          return groups.map(g => {
+            .map(([k, items]) => ({ k, items: items.slice().sort((a, b) => by === 'sender' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)), total: items.reduce((t, x) => t + (x.amount || 0), 0) }))
+            .sort((a, b) => by === 'sender' ? folderName(a, nameOf).localeCompare(folderName(b, nameOf), 'he') : b.items.length - a.items.length || a.k.localeCompare(b.k));
+          return <>
+            {by === 'sender' && groups.length > 0 && <div className="row-gap folders-bar">
+              <span className="muted small">{groups.length} תיקיות · מסודרות לפי שם העסק, ובתוך כל תיקייה לפי תאריך</span>
+              <button className="pri" disabled={!!busy} onClick={() => downloadFolders(groups.map(g => ({ name: folderName(g, nameOf), items: g.items })), kind)}>📁 הורדת כל התיקיות (ZIP)</button>
+            </div>}
+            {groups.map(g => {
             const isOpen = openGroup === g.k, isId = g.k.startsWith('id:');
-            const title = by === 'topic' ? `${invTopic(g.k)[2]} ${invTopic(g.k)[1]}` : isId ? nameOf[g.k.slice(3)] || g.items[0].supplier || 'ספק' : g.k;
+            const title = by === 'topic' ? `${invTopic(g.k)[2]} ${invTopic(g.k)[1]}` : folderName(g, nameOf);
             const gRule = by === 'sender' ? ruleFor(g.items[0], rules) : null;
             return (
               <section className="month" key={g.k}>
                 <button className="month-head ghost" onClick={() => setOpenGroup(isOpen ? null : g.k)} aria-expanded={isOpen}>
-                  <span><b>{title}</b>{isId && <span className="muted small"> ח.פ {g.k.slice(3)}</span>}{gRule?.topic && <span className="muted small"> · {invTopic(gRule.topic)[2]}</span>} <span className="muted">· {g.items.length === 1 ? 'קובץ אחד' : `${g.items.length} קבצים`}{g.total ? ` · ${money(g.total)}` : ''}</span></span>
+                  <span>{by === 'sender' && '📁 '}<b>{title}</b>{isId && <span className="muted small"> ח.פ {g.k.slice(3)}</span>}{gRule?.topic && <span className="muted small"> · {invTopic(gRule.topic)[2]}</span>} <span className="muted">· {g.items.length === 1 ? 'קובץ אחד' : `${g.items.length} קבצים`}{g.total ? ` · ${money(g.total)}` : ''}</span></span>
                   <span className="muted small">{shortDate(g.items[0].date)}</span>
                 </button>
                 {isOpen && <>
@@ -175,9 +203,9 @@ export default function Invoices({ profile }) {
                   <ul className="inv-list">
                     {g.items.map(x => (
                       <li key={x.id}>
-                        <span className="no" aria-hidden="true">{by === 'sender' ? invTopic(invTopicOf(x))[2] : '📄'}</span>
+                        <span className="no" aria-hidden="true">{by === 'sender' ? String(g.items.indexOf(x) + 1).padStart(2, '0') : '📄'}</span>
                         <button className="ghost inv-main" onClick={() => show(x)}>
-                          <b>{by === 'sender' ? (x.subject || x.fileName) : (x.supplier || x.fileName)}</b>
+                          <b>{by === 'sender' ? `${shortDate(x.date)} · ${x.subject || x.fileName}` : (x.supplier || x.fileName)}</b>
                           <span className="muted small">{shortDate(x.date)}{x.amount != null ? ` · ${money(x.amount)}` : ''}{by === 'topic' && x.subject ? ` · ${x.subject}` : ''}</span>
                         </button>
                         <button className="ghost" onClick={() => setEdit(x)} aria-label={`עריכת ${x.supplier || x.fileName}`}>✎</button>
@@ -185,11 +213,13 @@ export default function Invoices({ profile }) {
                       </li>
                     ))}
                   </ul>
+                  {by === 'sender' && <button className="small" disabled={!!busy} onClick={() => downloadFolders([{ name: title, items: g.items }], kind)}>📁 הורדת התיקייה של {title}</button>}
                   <DeleteBtn items={g.items} label={title} group onDone={load} />
                 </>}
               </section>
             );
-          });
+          })}
+          </>;
         })()}
         {!months.length && kind === 'expense' && <div className="empty">עוד אין חשבוניות. ברגע שיגיע מייל עם חשבונית, היא תופיע כאן.</div>}
         {by === 'month' && months.map(m => {
@@ -381,15 +411,26 @@ function CleanOld({ list, onDone }) {
 
 // What the document itself says: topic, income/expense and a clearer supplier name. Never touches what was set by hand.
 // First the supplier list (by ח.פ, then by name), then what the words in the document suggest.
-function smartFields(inv, text, profile, rules = {}) {
-  if (inv.manual || !text) return {};
+// read = what readInvoicePdf found (text, logos). list = the other files, to know a logo seen before.
+function smartFields(inv, read, profile, rules = {}, list = []) {
+  const text = read?.text, logos = read?.logos || [];
+  if (inv.manual) return logos.length ? { logos } : {};
+  if (!text && !logos.length) return {};
   const owners = [profile?.name, 'MOR ELECTRIC', 'מור אלקטריק', 'מור חשמל'].filter(Boolean);
-  const c = classifyDoc(text, inv, owners);
-  const out = { topic: c.topic, ...(c.kind ? { kind: c.kind } : {}), ...(c.supplier ? { supplier: c.supplier } : {}), ...(c.taxId ? { taxId: c.taxId } : {}) };
-  const r = ruleFor({ taxId: c.taxId || inv.taxId, supplier: c.supplier || inv.supplier }, rules);
+  const c = classifyDoc(text || '', inv, owners);
+  const out = { topic: c.topic, ...(c.kind ? { kind: c.kind } : {}), ...(c.supplier ? { supplier: c.supplier } : {}), ...(c.taxId ? { taxId: c.taxId } : {}), ...(logos.length ? { logos } : {}) };
+  // no company number in the text, and no clear name: the logo tells who it is
+  const vague = !inv.supplier || /^(לא ידוע|greeninvoice|morning)$/i.test(inv.supplier) || /@/.test(inv.supplier);
+  if (!c.taxId && !inv.taxId && (vague || !c.supplier)) {
+    const m = supplierByLogo(logos, list, inv.id);
+    if (m && (vague || !inv.supplier)) { out.supplier = m.supplier; if (m.taxId) out.taxId = m.taxId; if (m.kind && !c.kind) out.kind = m.kind; out.byLogo = true; }
+    else if (m && m.taxId && normName(m.supplier) === normName(inv.supplier)) { out.taxId = m.taxId; out.byLogo = true; }
+  }
+  const r = ruleFor({ taxId: out.taxId || inv.taxId, supplier: out.supplier || inv.supplier }, rules);
   if (r) { if (r.topic) out.topic = r.topic; if (r.kind) out.kind = r.kind; if (r.name) out.supplier = r.name; }
   // a quote stays a quote, even from a supplier whose invoices are income or expense
   if (notInvoice(`${inv.subject || ''} ${inv.fileName || ''}`) || c.kind === 'other') out.kind = 'other';
+  if (out.byLogo && !c.supplier && out.topic === 'other') { const same = list.find(x => x.supplier === out.supplier && x.topic); if (same) out.topic = same.topic; }
   return out;
 }
 
@@ -426,12 +467,24 @@ function SmartSort({ list, profile, rules, onDone }) {
   const run = async () => {
     const todo = list.filter(x => !x.manual);
     if (!todo.length) { toast('כל הקבצים כבר סווגו ידנית'); return; }
-    let changed = 0, moved = 0, failed = 0;
+    let changed = 0, moved = 0, failed = 0, byLogo = 0;
+    const reads = new Map();
     for (let i = 0; i < todo.length; i++) {
       const x = todo[i]; setProg(`קורא ${i + 1} מתוך ${todo.length}…`);
+      try { reads.set(x.id, await readInvoicePdf(await store.invoiceBlob(x), dateBounds(x))); } catch { failed++; }
+    }
+    // what each file says about itself (number, name, logos), so the logos can teach each other
+    const known = list.map(x => {
+      const r = reads.get(x.id); if (!r) return x;
+      const c = classifyDoc(r.text || '', x, [profile?.name, 'MOR ELECTRIC'].filter(Boolean));
+      return { ...x, logos: r.logos?.length ? r.logos : x.logos, ...(c.taxId ? { taxId: c.taxId } : {}), ...(c.supplier && !x.supplier ? { supplier: c.supplier } : {}) };
+    });
+    setProg('ממיין…');
+    for (const x of todo) {
+      const r = reads.get(x.id); if (!r) continue;
       try {
-        const r = await readInvoicePdf(await store.invoiceBlob(x), dateBounds(x));
-        const f = smartFields(x, r.text, profile, rules);
+        const { byLogo: bl, ...f } = smartFields(x, r, profile, rules, known);
+        if (bl) byLogo++;
         const date = r.date || (x.date > soon() ? fallbackDay(x) : x.date);
         const upd = { ...f, ...(x.amount == null && r.amount ? { amount: r.amount } : {}), ...(date !== x.date ? { date } : {}), dateChecked: true };
         if (date !== x.date) changed++;
@@ -445,7 +498,7 @@ function SmartSort({ list, profile, rules, onDone }) {
     const { changes } = mergeByTaxId(fresh, rules);
     for (const c of changes) await store.saveInvoice(c).catch(() => {});
     setProg(null); onDone();
-    toast(`נקראו ${todo.length - failed} קבצים · ${changed} עודכנו${moved ? ` · ${moved} עברו בין הכנסות להוצאות` : ''}${failed ? ` · ${failed} לא נקראו` : ''}`);
+    toast(`נקראו ${todo.length - failed} קבצים · ${changed} עודכנו${moved ? ` · ${moved} עברו בין הכנסות להוצאות` : ''}${byLogo ? ` · ${byLogo} זוהו לפי הלוגו` : ''}${failed ? ` · ${failed} לא נקראו` : ''}`);
   };
   return <button className="small" disabled={!!prog} onClick={run}>{prog || '🔎 מיון חכם לפי תוכן הקבצים'}</button>;
 }
@@ -500,4 +553,10 @@ function MergeIds({ list, rules, onDone }) {
     setBusy(false);
   };
   return <button className="small" disabled={busy} onClick={run}>{busy ? 'מאחד…' : '🔗 איחוד ספקים לפי ח.פ'}</button>;
+}
+
+// The folder's name: the business name (from the supplier list when set), never an email address
+function folderName(g, nameOf) {
+  if (g.k.startsWith('id:')) return nameOf[g.k.slice(3)] || g.items.find(x => x.supplier)?.supplier || `עסק ${g.k.slice(3)}`;
+  return g.k;
 }

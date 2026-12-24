@@ -40,19 +40,84 @@ export async function readInvoicePdf(blob, bounds) {
   const doc = await getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
   let text = '';
   for (let i = 1; i <= Math.min(doc.numPages, 2); i++) text += ' ' + (await (await doc.getPage(i)).getTextContent()).items.map(x => x.str).join(' ');
-  return { ...readInvoiceText(text, bounds), text: text.replace(/\s+/g, ' ').trim().slice(0, 6000) };
+  let logos = [];
+  try { logos = await logoPrints(await doc.getPage(1)); } catch { /* no images, or the browser can't draw them */ }
+  return { ...readInvoiceText(text, bounds), logos, text: text.replace(/\s+/g, ' ').trim().slice(0, 6000) };
+}
+
+// ---------- Logos ----------
+// A logo is an image inside the PDF. Each image on the first page gets a fingerprint (a 64-bit difference hash):
+// the same logo gives the same or a very close fingerprint on every invoice of that business, whatever its size.
+async function imageOf(page, name) {
+  const store = name.startsWith('g_') ? page.commonObjs : page.objs;
+  return await Promise.race([new Promise(r => store.get(name, r)), new Promise(r => setTimeout(() => r(null), 3000))]);
+}
+function grayGrid(img, w = 9, h = 8) {
+  const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+  let src = img.bitmap;
+  if (!src && img.data) {
+    const n = img.width * img.height, rgba = new Uint8ClampedArray(n * 4), d = img.data;
+    if (img.kind === 3 || d.length === n * 4) rgba.set(d.subarray ? d.subarray(0, n * 4) : d.slice(0, n * 4));
+    else if (img.kind === 2 || d.length === n * 3) for (let i = 0; i < n; i++) { rgba[i * 4] = d[i * 3]; rgba[i * 4 + 1] = d[i * 3 + 1]; rgba[i * 4 + 2] = d[i * 3 + 2]; rgba[i * 4 + 3] = 255; }
+    else if (img.kind === 1) { const row = (img.width + 7) >> 3; for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) { const v = (d[y * row + (x >> 3)] >> (7 - (x & 7))) & 1 ? 255 : 0; const i = (y * img.width + x) * 4; rgba[i] = rgba[i + 1] = rgba[i + 2] = v; rgba[i + 3] = 255; } }
+    else return null;
+    const full = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(img.width, img.height) : Object.assign(document.createElement('canvas'), { width: img.width, height: img.height });
+    full.getContext('2d').putImageData(new ImageData(rgba, img.width, img.height), 0, 0); src = full;
+  }
+  if (!src) return null;
+  g.drawImage(src, 0, 0, w, h);
+  const px = g.getImageData(0, 0, w, h).data, out = [];
+  for (let i = 0; i < w * h; i++) out.push(px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114);
+  return out;
+}
+export function dHash(gray, w = 9, h = 8) {
+  let bits = '', varied = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w - 1; x++) { const a = gray[y * w + x], b = gray[y * w + x + 1]; bits += a > b ? '1' : '0'; if (Math.abs(a - b) > 6) varied++; }
+  if (varied < 4) return null; // a blank or one-colour image (a line, a background) is no logo
+  let hex = ''; for (let i = 0; i < 64; i += 4) hex += parseInt(bits.slice(i, i + 4), 2).toString(16);
+  return hex;
+}
+async function logoPrints(page) {
+  const { OPS } = await pdfjs();
+  const ops = await page.getOperatorList(), seen = new Set(), out = [];
+  for (let i = 0; i < ops.fnArray.length && out.length < 4; i++) {
+    if (ops.fnArray[i] !== OPS.paintImageXObject) continue;
+    const name = ops.argsArray[i][0]; if (seen.has(name)) continue; seen.add(name);
+    const img = await imageOf(page, name);
+    if (!img || img.width < 24 || img.height < 12 || img.width * img.height > 4e6) continue; // icons too small, full-page scans too big
+    const r = img.width / img.height; if (r > 12 || r < 1 / 6) continue; // lines and strips
+    const gray = grayGrid(img), h = gray && dHash(gray);
+    if (h && !out.includes(h)) out.push(h);
+  }
+  return out;
 }
 
 // A small real PDF for the demo (Latin text only, built by hand).
-export function demoPdf(lines) {
+export function demoPdf(lines, logoSeed) {
   const esc = s => s.replace(/[\\()]/g, '\\$&');
-  const body = `BT /F1 22 Tf 60 760 Td (${esc(lines[0])}) Tj /F1 13 Tf ${lines.slice(1).map(l => `0 -26 Td (${esc(l)}) Tj`).join(' ')} ET`;
+  const W = 48, H = 32;
+  let body = `BT /F1 22 Tf 60 760 Td (${esc(lines[0])}) Tj /F1 13 Tf ${lines.slice(1).map(l => `0 -26 Td (${esc(l)}) Tj`).join(' ')} ET`;
+  let img = '';
+  if (logoSeed) {
+    // a simple coloured mark that is the same for every invoice of this business
+    let h = 0; for (const c of logoSeed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    const col = [h & 255, (h >> 8) & 255, (h >> 16) & 255];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const on = ((x * (3 + (h % 5)) + y * (2 + ((h >> 3) % 4)) + (h % 17)) % 13) < 6 || (x > W * ((h % 7) / 10 + 0.2) && y > H / 2);
+      for (const v of on ? col : [255, 255, 255]) img += String.fromCharCode(v);
+    }
+    body = `q 96 0 0 64 440 740 cm /Im1 Do Q ` + body;
+  }
+  const res = logoSeed ? '<< /Font << /F1 4 0 R >> /XObject << /Im1 6 0 R >> >>' : '<< /Font << /F1 4 0 R >> >>';
   const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources ${res} /Contents 5 0 R >>`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', `<< /Length ${body.length} >>\nstream\n${body}\nendstream`];
+  if (logoSeed) objs.push(`<< /Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ${img.length} >>\nstream\n${img}\nendstream`);
   let pdf = '%PDF-1.4\n'; const offs = [];
   objs.forEach((o, i) => { offs.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
   const x = pdf.length;
   pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map(o => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`;
-  return new Blob([pdf], { type: 'application/pdf' });
+  return new Blob([Uint8Array.from(pdf, c => c.charCodeAt(0) & 255)], { type: 'application/pdf' });
 }
