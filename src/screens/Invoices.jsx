@@ -142,20 +142,20 @@ export default function Invoices({ profile }) {
           <button className="pri" disabled={!!busy} onClick={() => sendMonth(due)}>📲 שליחה אליי בוואטסאפ</button>
         </div>}
         <div className="card inbox">
-          <h2 style={{ marginTop: 0 }}>📧 משיכה מה-Gmail</h2>
+          <h2 style={{ marginTop: 0 }}>משיכה מה-Gmail</h2>
           <GmailSetup profile={profile} />
           {addr && <>
             <button className="linklike small" onClick={() => setHowTo(!howTo)} aria-expanded={howTo}>או: כתובת להעברת מיילים</button>
             {howTo && <><div className="linkbox"><code dir="ltr">{addr}</code></div><button onClick={() => copy(addr, toast)}>העתקת הכתובת</button></>}
           </>}
           <input ref={fileRef} type="file" accept="application/pdf,.pdf" multiple className="sr-only" id="inv-up" onChange={upload} />
-          <label htmlFor="inv-up" className="btn file-btn" style={{ marginTop: 10 }}>{busy || '⬆ העלאת PDF ידנית'}</label>
+          <label htmlFor="inv-up" className="btn file-btn" style={{ marginTop: 10 }}>{busy || 'העלאת PDF ידנית'}</label>
         </div>
 
         {raw.length > 0 && <div className="seg kind-tabs" role="tablist" aria-label="הוצאות או הכנסות">
-          <button role="tab" aria-selected={kind === 'expense'} className={kind === 'expense' ? 'on' : ''} onClick={() => { setKind('expense'); setOpen(null); setOpenGroup(null); }}>💸 הוצאות <span className="muted">({nExpense})</span></button>
-          <button role="tab" aria-selected={kind === 'income'} className={kind === 'income' ? 'on' : ''} onClick={() => { setKind('income'); setOpen(null); setOpenGroup(null); }}>💰 הכנסות <span className="muted">({nIncome})</span></button>
-          {(nOther > 0 || kind === 'other') && <button role="tab" aria-selected={kind === 'other'} className={kind === 'other' ? 'on' : ''} onClick={() => { setKind('other'); setOpen(null); setOpenGroup(null); }}>📝 לא חשבוניות <span className="muted">({nOther})</span></button>}
+          <button role="tab" aria-selected={kind === 'expense'} className={kind === 'expense' ? 'on' : ''} onClick={() => { setKind('expense'); setOpen(null); setOpenGroup(null); }}>הוצאות <span className="muted">({nExpense})</span></button>
+          <button role="tab" aria-selected={kind === 'income'} className={kind === 'income' ? 'on' : ''} onClick={() => { setKind('income'); setOpen(null); setOpenGroup(null); }}>הכנסות <span className="muted">({nIncome})</span></button>
+          {(nOther > 0 || kind === 'other') && <button role="tab" aria-selected={kind === 'other'} className={kind === 'other' ? 'on' : ''} onClick={() => { setKind('other'); setOpen(null); setOpenGroup(null); }}>לא חשבוניות <span className="muted">({nOther})</span></button>}
         </div>}
         {kind === 'other' && <div className="kind-note">
           <p className="muted small">הצעות מחיר, תעודות משלוח, הזמנות וחשבונות עסקה. הם לא חשבוניות, ולכן לא נספרים בהכנסות ובהוצאות ולא נשלחים לרואה החשבון.</p>
@@ -171,13 +171,13 @@ export default function Invoices({ profile }) {
           <CleanOld list={raw} onDone={load} />
         </div>}
         {list.length > 0 && <div className="chips" role="radiogroup" aria-label="סידור">
-          {[['sender', '📁 תיקייה לכל עסק'], ['month', '📅 לפי חודש'], ['topic', '🗂️ לפי נושא']].map(([k, t]) =>
+          {[['sender', 'תיקייה לכל עסק'], ['month', 'לפי חודש'], ['topic', 'לפי נושא']].map(([k, t]) =>
             <button key={k} role="radio" aria-checked={by === k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setOpenGroup(null); }}>{t}</button>)}
         </div>}
         {by !== 'month' && (() => {
           // a supplier is one group even if its emails came under different names: grouped by ח.פ when known
           // the owner's own number is on their documents and on suppliers' invoices to them: never a folder
-          const mineIds = new Set([...ownerIdsOf(rules), guessOwnerTaxId(raw || list)?.id].filter(Boolean));
+          const mineIds = new Set(ownerIdsOf(rules));  // saved by the owner ("זה המספר שלי"); never guessed here
           const rulesMine = { ...rules }; mineIds.forEach(id => { rulesMine[`owner:${id}`] = rulesMine[`owner:${id}`] || { name: '' }; });
           const tid = x => (mineIds.has(x.taxId) ? '' : x.taxId);
           const nameOf = {}; list.forEach(x => { if (tid(x) && x.supplier && !nameOf[x.taxId]) nameOf[x.taxId] = ruleFor(x, rules)?.name || x.supplier; });
@@ -191,7 +191,7 @@ export default function Invoices({ profile }) {
           return <>
             {by === 'sender' && groups.length > 0 && <div className="row-gap folders-bar">
               <span className="muted small">{groups.length} תיקיות · מסודרות לפי שם העסק, ובתוך כל תיקייה לפי תאריך</span>
-              <button className="pri" disabled={!!busy} onClick={() => downloadFolders(groups.map(g => ({ name: folderName(g, nameOf), items: g.items })), kind)}>📁 הורדת כל התיקיות (ZIP)</button>
+              <button className="pri" disabled={!!busy} onClick={() => downloadFolders(groups.map(g => ({ name: folderName(g, nameOf), items: g.items })), kind)}>הורדת כל התיקיות (ZIP)</button>
             </div>}
             {groups.map(g => {
             const isOpen = openGroup === g.k, isId = g.k.startsWith('id:');
@@ -200,7 +200,7 @@ export default function Invoices({ profile }) {
             return (
               <section className="month" key={g.k}>
                 <button className="month-head ghost" onClick={() => setOpenGroup(isOpen ? null : g.k)} aria-expanded={isOpen}>
-                  <span>{by === 'sender' && '📁 '}<b>{title}</b>{isId && <span className="muted small"> ח.פ {g.k.slice(3)}</span>}{gRule?.topic && <span className="muted small"> · {invTopic(gRule.topic)[2]}</span>} <span className="muted">· {g.items.length === 1 ? 'קובץ אחד' : `${g.items.length} קבצים`}{g.total ? ` · ${money(g.total)}` : ''}{(() => { const u = g.items.reduce((a, x) => ({ kwh: (a.kwh || 0) + (x.usage?.kwh || 0), m3: (a.m3 || 0) + (x.usage?.m3 || 0) }), {}); return u.kwh || u.m3 ? ` · ${usageText(u)}` : ''; })()}</span></span>
+                  <span>{by === 'sender' && <svg className="fico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6l2 2h7.4A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z"/></svg>}<b>{title}</b>{isId && <span className="muted small"> ח.פ {g.k.slice(3)}</span>}{gRule?.topic && <span className="muted small"> · {invTopic(gRule.topic)[2]}</span>} <span className="muted">· {g.items.length === 1 ? 'קובץ אחד' : `${g.items.length} קבצים`}{g.total ? ` · ${money(g.total)}` : ''}{(() => { const u = g.items.reduce((a, x) => ({ kwh: (a.kwh || 0) + (x.usage?.kwh || 0), m3: (a.m3 || 0) + (x.usage?.m3 || 0) }), {}); return u.kwh || u.m3 ? ` · ${usageText(u)}` : ''; })()}</span></span>
                   <span className="muted small">{shortDate(g.items[0].date)}</span>
                 </button>
                 {isOpen && <>
@@ -219,7 +219,7 @@ export default function Invoices({ profile }) {
                       </li>
                     ))}
                   </ul>
-                  {by === 'sender' && <button className="small" disabled={!!busy} onClick={() => downloadFolders([{ name: title, items: g.items }], kind)}>📁 הורדת התיקייה של {title}</button>}
+                  {by === 'sender' && <button className="small" disabled={!!busy} onClick={() => downloadFolders([{ name: title, items: g.items }], kind)}>הורדת התיקייה של {title}</button>}
                   <DeleteBtn items={g.items} label={title} group onDone={load} />
                 </>}
               </section>
@@ -301,7 +301,7 @@ function EditInvoice({ inv, all, onClose, onDone }) {
         {inv.subject && <p className="muted small" style={{ margin: '6px 0 0' }}>נושא המייל: {inv.subject}</p>}
         <label htmlFor="iv-sup">שולח / ספק</label><input id="iv-sup" value={f.supplier} onChange={e => setF({ ...f, supplier: e.target.value })} />
         <label htmlFor="iv-kind">סוג</label>
-        <select id="iv-kind" value={f.kind} onChange={e => setF({ ...f, kind: e.target.value })}><option value="expense">💸 הוצאה</option><option value="income">💰 הכנסה</option><option value="other">📝 לא חשבונית (הצעת מחיר וכו׳)</option></select>
+        <select id="iv-kind" value={f.kind} onChange={e => setF({ ...f, kind: e.target.value })}><option value="expense">הוצאה</option><option value="income">הכנסה</option><option value="other">לא חשבונית (הצעת מחיר וכו׳)</option></select>
         <label htmlFor="iv-topic">נושא</label>
         <select id="iv-topic" value={f.topic} onChange={e => setF({ ...f, topic: e.target.value })}>{INV_TOPICS.map(([k, t, ic]) => <option key={k} value={k}>{ic} {t}</option>)}</select>
         <label htmlFor="iv-amt">סכום (₪)</label><input id="iv-amt" inputMode="decimal" dir="ltr" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} />
@@ -352,9 +352,10 @@ function GmailSetup({ profile }) {
   if (all) code = code.replace(GMAIL_QUERY, 'has:attachment filename:pdf -subject:"הצעת מחיר"');
   return (
     <>
-      <p className="muted small" style={{ margin: '4px 0' }}>סקריפט קטן בתוך חשבון ה-Google שלך קורא את המיילים (בלי לשנות או למחוק אף מייל), מוצא חשבוניות PDF ומכניס אותן לכאן פעם ביום, בסביבות 6 בבוקר. בפעם הראשונה הוא מושך את כל החשבוניות מינואר וממשיך לבד עד שסיים. הוא נותן לכל קובץ את שם העסק לפי אותם כללים כמו כאן, מדלג על קבצים כפולים ועל הצעות מחיר, ושולח לך מייל סיכום כשנכנסו חשבוניות חדשות.</p>
+      <p className="muted small" style={{ margin: '4px 0' }}>החשבוניות מה-Gmail נכנסות לכאן לבד, פעם ביום, ומייל סיכום מגיע אליך.</p>
       {store.mode === 'local' && <p className="demo-note">מצב הדגמה: הקבצים כאן הם דוגמאות. באתר האמיתי הסקריפט מכיל את המפתח הפרטי שלך.</p>}
       <button className={open ? '' : 'pri'} onClick={start} aria-expanded={open}>{open ? 'הסתרת ההוראות' : 'חיבור ה-Gmail שלי'}</button>
+      {open && <p className="muted small" style={{ margin: '10px 0 4px' }}>סקריפט קטן בתוך חשבון ה-Google שלך קורא את המיילים (בלי לשנות או למחוק אף מייל), מוצא חשבוניות PDF ומכניס אותן לכאן פעם ביום, בסביבות 6 בבוקר. בפעם הראשונה הוא מושך את כל החשבוניות מינואר וממשיך לבד עד שסיים. הוא נותן לכל קובץ את שם העסק לפי אותם כללים כמו כאן, מדלג על קבצים כפולים ועל הצעות מחיר, ושולח לך מייל סיכום כשנכנסו חשבוניות חדשות.</p>}
       {err && <p className="err" role="alert">{err}</p>}
       {open && !token && !err && <p className="muted small">מכין מפתח…</p>}
       {open && token && <ol className="howto small">
@@ -399,7 +400,7 @@ function CleanOld({ list, onDone }) {
     catch (e) { toast(e.message || 'המחיקה נכשלה'); }
     setBusy(false);
   };
-  if (!open) return <button className="linklike small" onClick={() => setOpen(true)}>🧹 מחיקת חשבוניות ישנות</button>;
+  if (!open) return <button className="linklike small" onClick={() => setOpen(true)}>מחיקת חשבוניות ישנות</button>;
   return (
     <div className="card clean-old">
       <label htmlFor="co-year">מחיקת כל החשבוניות מלפני שנת</label>
@@ -481,7 +482,7 @@ function SupplierRule({ title, items, rule, onDone }) {
     <div className="sup-rule">
       <label htmlFor={`sr-t-${title}`} className="small">קטגוריה לספק</label>
       <select id={`sr-t-${title}`} value={topic} onChange={e => setTopic(e.target.value)}>{INV_TOPICS.map(([k, t, ic]) => <option key={k} value={k}>{ic} {t}</option>)}</select>
-      <select aria-label="הכנסה או הוצאה" value={kind} onChange={e => setKind(e.target.value)}><option value="expense">💸 הוצאה</option><option value="income">💰 הכנסה</option><option value="other">📝 לא חשבונית</option></select>
+      <select aria-label="הכנסה או הוצאה" value={kind} onChange={e => setKind(e.target.value)}><option value="expense">הוצאה</option><option value="income">הכנסה</option><option value="other">לא חשבונית</option></select>
       <button className="pri" disabled={busy} onClick={save}>{busy ? 'שומר…' : 'שמירה לכל הקבצים'}</button>
     </div>
   );
@@ -540,7 +541,7 @@ function SmartSort({ list, profile, rules, onDone }) {
     setProg(null); onDone();
     toast(`נקראו ${todo.length - failed} קבצים · ${changed} עודכנו${moved ? ` · ${moved} עברו בין הכנסות להוצאות` : ''}${` · לוגו נמצא ב-${withLogo}`}${byLogo ? ` · ${byLogo} זוהו לפי הלוגו` : ''}${brands ? ` · ${brands} חשבונות עברו לחברה הנכונה` : ''}${used ? ` · צריכה נקראה ב-${used}` : ''}${failed ? ` · ${failed} לא נקראו` : ''}`);
   };
-  return <button className="small" disabled={!!prog} onClick={run}>{prog || '🔎 מיון חכם לפי תוכן הקבצים'}</button>;
+  return <button className="small" disabled={!!prog} onClick={run}>{prog || 'מיון חכם לפי תוכן הקבצים'}</button>;
 }
 
 // Date limits for reading a PDF: not after the email arrived (or the file was added), not more than 3 years before it.
@@ -598,7 +599,7 @@ function MergeIds({ list, rules, onDone }) {
     } catch (e) { toast(e.message || 'האיחוד נכשל'); }
     setBusy(false);
   };
-  return <button className="small" disabled={busy} onClick={run}>{busy ? 'מאחד…' : '🔗 איחוד עסקים לפי ח.פ ולוגו'}</button>;
+  return <button className="small" disabled={busy} onClick={run}>{busy ? 'מאחד…' : 'איחוד עסקים לפי ח.פ ולוגו'}</button>;
 }
 
 // The folder's name: the business name (from the supplier list when set), never an email address
