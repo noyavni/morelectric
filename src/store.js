@@ -582,3 +582,42 @@ function demoPicture(kind) {
   }
   return (picCache[kind] = c.toDataURL('image/jpeg', 0.85));
 }
+
+// ---------- push notifications (new requests, accepted quotes) ----------
+export const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64ToBytes = b => { const s = atob((b + '='.repeat((4 - b.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+async function pushCall(action) {
+  const { data, error } = await sb.functions.invoke('push', { body: { action } });
+  if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch { /* keep message */ } throw new Error(/not found|404/i.test(msg) ? 'צריך קודם להעלות את הפונקציה push ל-Supabase' : msg); }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+export async function pushState() {
+  if (!pushSupported()) return 'unsupported';
+  if (Notification.permission === 'denied') return 'denied';
+  const reg = await navigator.serviceWorker.getRegistration();
+  return (await reg?.pushManager.getSubscription()) ? 'on' : 'off';
+}
+export async function pushOn() {
+  if (!sb) throw new Error('בהדגמה אין התראות אמיתיות');
+  if (await Notification.requestPermission() !== 'granted') throw new Error('ההתראות נחסמו. אפשר לאשר אותן בהגדרות הדפדפן של האתר.');
+  const reg = await navigator.serviceWorker.register('./sw.js'); await navigator.serviceWorker.ready;
+  const { key } = await pushCall('key');
+  const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+  const { data: { user } } = await sb.auth.getUser();
+  const { error } = await sb.from('push_subs').upsert({ endpoint: sub.endpoint, owner: user.id, sub: sub.toJSON() });
+  if (error) throw new Error(/push_subs/.test(error.message) ? 'צריך קודם להריץ את push.sql ב-Supabase' : error.message);
+}
+export async function pushOff() {
+  const reg = await navigator.serviceWorker.getRegistration(); const sub = await reg?.pushManager.getSubscription();
+  if (!sub) return;
+  if (sb) await sb.from('push_subs').delete().eq('endpoint', sub.endpoint);
+  await sub.unsubscribe();
+}
+export const pushTest = () => pushCall('test');
+// "the owner saw the app": stops the repeated new-request notifications
+export async function touchSeen() {
+  if (!sb) return;
+  const { data: { user } } = await sb.auth.getUser(); if (!user) return;
+  await sb.from('profiles').update({ last_seen: new Date().toISOString() }).eq('id', user.id);  // fails quietly before push.sql
+}

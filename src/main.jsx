@@ -12,4 +12,7 @@ if (framed) {
   }, true);
 }
 
+// the service worker shows push notifications (outside the demo preview)
+if ('serviceWorker' in navigator && !framed) navigator.serviceWorker.register('./sw.js').catch(() => {});
+
 createRoot(document.getElementById('root')).render(<App />);

@@ -39,6 +39,13 @@ function Owner({ page }) {
   }, [user]);
   const reload = useCallback(() => Promise.all([store.listJobs(), store.listClients()]).then(([j, c]) => { setJobs(j); setClients(c); }).catch(e => setError(e.message)), []);
   useEffect(() => { if (!user || !profile) return; reload(); return store.watchJobs(reload); }, [user, profile, reload]);
+  // while the app is open and in view, the owner counts as having seen new requests
+  useEffect(() => {
+    if (!user || !profile) return;
+    const seen = () => { if (document.visibilityState === 'visible') store.touchSeen().catch(() => {}); };
+    seen(); const t = setInterval(seen, 60_000); document.addEventListener('visibilitychange', seen);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', seen); };
+  }, [user, profile]);
 
   if (user === undefined || (user && profile === undefined)) return <div className="center muted">טוען…</div>;
   if (!user) return <Login />;

@@ -78,6 +78,7 @@ export default function Settings({ profile, setProfile, onSaved, onboarding, rel
               <a className="btn" href={`https://wa.me/?text=${encodeURIComponent(share)}`} target="_blank" rel="noopener">שיתוף בוואטסאפ</a>
               <a className="btn" href={url} target="_blank" rel="noopener">תצוגה מקדימה</a>
             </div>
+            <PushSetup />
             <MorningConnect />
             <WhatsAppConnect />
             <h2 style={{ marginTop: 28 }}>חשבון</h2>
@@ -251,4 +252,28 @@ function MorningConnect() {
       </>}
     </>
   );
+}
+
+// Push notifications to this phone or computer: new requests (again every 10 minutes until the app is opened), accepted quotes.
+function PushSetup() {
+  const toast = useToast();
+  const [st, setSt] = useState(null), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  useEffect(() => { store.pushState().then(setSt).catch(() => setSt('unsupported')); }, []);
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent), installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const run = async f => { setBusy(true); setErr(''); try { await f(); setSt(await store.pushState()); } catch (e) { setErr(e.message || 'משהו נכשל'); } setBusy(false); };
+  return <>
+    <h2 style={{ marginTop: 28 }}>התראות לטלפון</h2>
+    <p className="muted">הודעה קופצת כשמגיעה בקשה חדשה, ושוב כל 10 דקות עד שנכנסים למערכת. וגם כשלקוח מאשר הצעת מחיר.</p>
+    {st === null ? <p className="muted">בודק…</p>
+      : st === 'unsupported' ? <p className="muted small">{ios && !installed ? 'באייפון: קודם מוסיפים את האתר למסך הבית (כפתור השיתוף ← "הוספה למסך הבית"), פותחים אותו משם, ואז מפעילים כאן.' : 'הדפדפן הזה לא תומך בהתראות. נסה ב-Chrome.'}</p>
+      : st === 'denied' ? <p className="err">ההתראות חסומות בדפדפן. פותחים את הגדרות האתר (🔒 ליד הכתובת) ← התראות ← אישור, ומרעננים.</p>
+      : st === 'on' ? <>
+        <p><span className="qs ok">✓ פעיל במכשיר הזה</span></p>
+        <div className="row-gap">
+          <button disabled={busy} onClick={() => run(async () => { const r = await store.pushTest(); toast(r.sent ? 'נשלחה התראת בדיקה' : 'לא נמצא מכשיר רשום'); })}>שליחת התראת בדיקה</button>
+          <button className="ghost" disabled={busy} onClick={() => run(store.pushOff)}>כיבוי במכשיר הזה</button>
+        </div>
+      </> : <button className="pri" disabled={busy} onClick={() => run(async () => { await store.pushOn(); toast('ההתראות הופעלו'); })}>{busy ? 'מפעיל…' : 'הפעלת התראות במכשיר הזה'}</button>}
+    {err && <p className="err">{err}</p>}
+  </>;
 }
