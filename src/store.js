@@ -389,7 +389,7 @@ export function inboxAddress(profile) {
   const [user, domain] = base.split('@'); return `${user}+${profile.inboxToken}@${domain}`;
 }
 const invFromRow = r => ({ id: r.id, date: r.invoice_date, dateChecked: r.date_checked, supplier: r.supplier || '', subject: r.subject || '', amount: r.amount != null ? +r.amount : null,
-  path: r.file_path, fileName: r.file_name || '', source: r.source, receivedAt: r.received_at, topic: r.topic || '', sender: r.sender || '', kind: r.kind || '', manual: !!r.manual, emailDate: r.email_date || '', taxId: r.tax_id || '', logos: (r.logo_hash || '').split(',').filter(Boolean) });
+  path: r.file_path, fileName: r.file_name || '', source: r.source, receivedAt: r.received_at, topic: r.topic || '', sender: r.sender || '', kind: r.kind || '', manual: !!r.manual, emailDate: r.email_date || '', taxId: r.tax_id || '', logos: (r.logo_hash || '').split(',').filter(Boolean), usage: r.usage || null });
 const DEMO_INV = [['חשמל ישיר בע״מ', 'Hashmal Yashir Ltd', 1250, -38], ['פז דלק', 'Paz Fuel', 420, -33], ['סלקום', 'Cellcom', 89.9, -29], ['אוניברסל כלים', 'Universal Tools', 760, -24],
   ['ביטוח ישיר', 'Direct Insurance', 310, -20], ['חשמל ישיר בע״מ', 'Hashmal Yashir Ltd', 2180, -12], ['פז דלק', 'Paz Fuel', 455, -6], ['סלקום', 'Cellcom', 89.9, -2]];
 async function seedDemoInvoices() {
@@ -407,6 +407,16 @@ async function seedDemoInvoices() {
     const day = addDays(today(), -1), [y, m, d] = day.split('-'), id = uid(), path = `inv/${id}.pdf`;
     await idbDo('readwrite', s => s.put(demoPdf(['Station 4471', `Receipt / tax invoice`, `Date: ${d}/${m}/${y}`, `Pump 3`, `Total: 382.40 ILS`], 'Paz Fuel'), path));
     list.push({ id, date: addDays(day, 1), dateChecked: false, supplier: '', subject: 'מסמך מצורף', amount: null, path, fileName: 'scan_0042.pdf', source: 'email', receivedAt: new Date().toISOString() });
+  }
+  // Bills: a Cellcom bill that was filed under Partner by mistake, an electricity bill and a water bill forwarded from the owner's own address
+  for (const [lines, seed, supplier, extra] of [
+    [['Cellcom Israel Ltd', 'Monthly invoice', 'Customer No. 1234567', 'Billing period 11/10 - 10/11', 'Package 4 lines + 500GB', 'Total: 189.90 ILS', 'www.cellcom.co.il'], 'Cellcom', 'Partner', { manual: true, topic: 'phone', kind: 'expense' }],
+    [['Israel Electric Corporation', 'Electricity bill', 'Contract No. 346123987', 'Billing period 01/09 - 31/10', 'Meter reading 45,812 kWh', 'Consumption 622 kWh', 'Total: 402.31 ILS', 'www.iec.co.il'], 'IEC', 'owner@example.com', {}],
+    [['Mei Sharon water corporation', 'Water bill', 'Billing period 09-10', 'Meter 1,288', 'Consumption 18 m3', 'Total: 245.10 ILS', 'www.mei-sharon.co.il'], 'MeiSharon', 'owner@example.com', {}],
+  ]) {
+    const day = addDays(today(), -6), [y, m, d] = day.split('-'), id = uid(), path = `inv/${id}.pdf`;
+    await idbDo('readwrite', s => s.put(demoPdf([...lines.slice(0, 2), `Date: ${d}/${m}/${y}`, ...lines.slice(2)], seed), path));
+    list.push({ id, date: day, dateChecked: false, supplier, sender: supplier.includes('@') ? supplier : '', subject: 'Fwd: חשבון', amount: null, path, fileName: `${seed.toLowerCase()}_bill.pdf`, source: 'email', receivedAt: new Date().toISOString(), ...extra });
   }
   // Documents the owner issued in חשבונית ירוקה (a copy reaches their email): income
   for (const [no, amount, ago, client, quote] of [[20014, 1800, -15, 'דנה לוי'], [20015, 650, -4, 'משה כהן'], [1007, 2400, -3, 'יוסי אברהם', true]]) {
@@ -440,9 +450,10 @@ export async function setMonthSent(month, sent) {
 export async function saveInvoice(inv) {
   if (!sb) { local.invoices = (local.invoices || []).map(x => x.id === inv.id ? { ...x, ...inv } : x); saveLocal(); return; }
   const row = {}; if ('date' in inv) row.invoice_date = inv.date; if ('dateChecked' in inv) row.date_checked = inv.dateChecked;
-  if ('supplier' in inv) row.supplier = inv.supplier; if ('amount' in inv) row.amount = inv.amount; if ('topic' in inv) row.topic = inv.topic || null; if ('kind' in inv) row.kind = inv.kind || null; if ('manual' in inv) row.manual = !!inv.manual; if ('taxId' in inv) row.tax_id = inv.taxId || null; if ('logos' in inv) row.logo_hash = (inv.logos || []).join(',') || null;
+  if ('supplier' in inv) row.supplier = inv.supplier; if ('amount' in inv) row.amount = inv.amount; if ('topic' in inv) row.topic = inv.topic || null; if ('kind' in inv) row.kind = inv.kind || null; if ('manual' in inv) row.manual = !!inv.manual; if ('taxId' in inv) row.tax_id = inv.taxId || null; if ('logos' in inv) row.logo_hash = (inv.logos || []).join(',') || null; if ('usage' in inv) row.usage = inv.usage || null;
   let { error } = await sb.from('invoices').update(row).eq('id', inv.id);
   // schema.sql not re-run yet: keep what the older table has room for
+  if (error && /usage/.test(error.message)) { delete row.usage; ({ error } = Object.keys(row).length ? await sb.from('invoices').update(row).eq('id', inv.id) : { error: null }); }
   if (error && /kind|manual|sender|topic|tax_id|logo_hash/.test(error.message)) { ['kind', 'manual', 'topic', 'tax_id', 'logo_hash'].forEach(k => delete row[k]); ({ error } = Object.keys(row).length ? await sb.from('invoices').update(row).eq('id', inv.id) : { error: null }); }
   if (error) throw error;
 }

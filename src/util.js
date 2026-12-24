@@ -118,6 +118,7 @@ export const slugify = s => (s || '').trim().toLowerCase().replace(/[^a-z0-9֐-�
 
 // Topics for invoices and other PDFs from the email: guessed from the sender, subject and file name; can be changed by hand.
 export const INV_TOPICS = [
+  ['utilities', 'חשמל ומים', '💡', /חברת החשמל|חברת חשמל לישראל|iec\.co|israel electric|מעיינות השרון|mei[- ]?sharon|תאגיד מים|תאגיד המים|מי שבע|מי אביבים|מי כרמל|הגיחון|מי רעננה|מי הרצליה|water/i],
   ['materials', 'ציוד וחומרים', '🧰', /חשמל|כבל|ציוד|חומר|כלים|תאור|אלקטר|ברגים|electric|supply|tools|hardware/i],
   ['vehicle', 'רכב ודלק', '🚐', /דלק|פז|סונול|דור אלון|delek|sonol|paz|ten |רכב|מוסך|ליסינג|leasing|כביש 6|חניה|parking|פנגו|pango|cellopark|צמיג/i],
   ['phone', 'טלפון ואינטרנט', '📱', /בזק|פרטנר|סלקום|הוט|hot|partner|cellcom|bezeq|גולן|golan|פלאפון|pelephone|019|012|אינטרנט|internet|סלולר/i],
@@ -140,6 +141,63 @@ const TOPIC_WORDS = {
   bank: ['עמלה', 'עמלת', 'ריבית', 'כרטיס אשראי', 'דמי ניהול חשבון', 'הלוואה'],
 };
 const lc = s => String(s || '').toLowerCase();
+
+// Bills of the electricity, water and phone companies: who sent it (the company named most in the text, not the email's sender)
+// and what was used (kWh, cubic meters).
+export const BRANDS = [
+  ['חברת החשמל', 'utilities', /חברת החשמל|חברת חשמל לישראל|iec\.co\.il|israel electric/gi],
+  ['מעיינות השרון', 'utilities', /מעיינות השרון|mei[- ]?sharon/gi],
+  ['סלקום', 'phone', /סלקום|cellcom/gi],
+  ['Partner', 'phone', /פרטנר|partner/gi],
+  ['בזק', 'phone', /בזק|bezeq/gi],
+  ['פלאפון', 'phone', /פלאפון|pelephone/gi],
+  ['HOT', 'phone', /(?<![a-z])hot(?![a-z])|הוט מובייל|הוט טלקום/gi],
+  ['גולן טלקום', 'phone', /גולן טלקום|golan telecom/gi],
+  ['הום סימיקארד', 'phone', /סימיקארד|simicard/gi],
+];
+export const isBrand = s => BRANDS.some(b => b[0] === s);
+const NUM = '(\\d[\\d,]*(?:\\.\\d+)?)';
+const UNITS = [
+  ['kwh', 'קוט["״\'׳]?ש|קווט["״\'׳]?ש|קילו[- ]?וואט(?:[- ]?שעה)?|kwh'],
+  ['m3', 'מ["״\'׳]ק|מטר מעוקב|מטרים מעוקבים|קוב|m3|m³'],
+];
+export function readBill(text) {
+  const t = String(text || '').replace(/\s+/g, ' ');
+  let brand = null, second = 0;
+  for (const [name, topic, re] of BRANDS) {
+    const n = (t.match(re) || []).length;
+    if (!n) continue;
+    if (!brand || n > brand.n) { second = brand ? brand.n : 0; brand = { name, topic, n }; } else if (n > second) second = n;
+  }
+  // a clear winner only: named at least twice, and more than any other company
+  if (brand && (brand.n < 2 || brand.n === second)) brand = null;
+  // usage: the biggest amount next to the unit, leaving out meter readings
+  const usage = {};
+  for (const [k, unit] of UNITS) {
+    const num = m => Number(m[1].replace(/,/g, ''));
+    const ok = v => v > 0 && v < 1e6;
+    // "צריכה ... 622 קוט"ש" says it outright
+    const said = [...t.matchAll(new RegExp(`(?:צריכ|consumption|usage)[^\\d]{0,25}${NUM}\\s*(?:${unit})(?![a-zא-ת])`, 'gi'))].map(num).filter(ok);
+    if (said.length) { usage[k] = Math.max(...said); continue; }
+    // otherwise the biggest amount next to the unit, leaving out meter readings
+    let best = 0;
+    for (const re of [new RegExp(`${NUM}\\s*(?:${unit})(?![a-zא-ת])`, 'gi'), new RegExp(`(?:${unit})\\s*:?\\s*${NUM}`, 'gi')]) for (const m of t.matchAll(re)) {
+      const before = t.slice(Math.max(0, m.index - 14), m.index);  // only the words right before it
+      if (/קריא|מונה|מצב|reading|meter/i.test(before)) continue;
+      const v = num(m);
+      if (ok(v) && v > best) best = v;
+    }
+    if (best) usage[k] = best;
+  }
+  // the company's own bill, not a document that only mentions it ("תיאום עם חברת החשמל")
+  const billish = brand && (brand.topic === 'utilities'
+    ? !!(usage.kwh || usage.m3) || /חשבון (?:חשמל|מים)|תקופת (?:החשבון|חיוב)|מספר חוזה|חשבון חוזה|מס' חוזה|מספר צרכן|מונה|billing period|contract no|meter/i.test(t)
+    : /מנוי|חבילת|מספר לקוח|חשבונית (?:החודשית|חודשית)|לתקופה|חיוב חודשי|קווים|גלישה|שיחות|customer no|monthly (?:bill|invoice)|package|billing period/i.test(t));
+  if (!billish) brand = null;
+  const topic = brand ? brand.topic : usage.kwh || usage.m3 ? 'utilities' : '';
+  return { brand: brand?.name || '', topic, usage: Object.keys(usage).length ? usage : null };
+}
+export const usageText = u => [u?.kwh && `⚡ ${Math.round(u.kwh).toLocaleString('he-IL')} קוט"ש`, u?.m3 && `💧 ${u.m3.toLocaleString('he-IL')} מ"ק`].filter(Boolean).join(' · ');
 // Reads the text of a document and decides: topic, income or expense, and (when the sender is vague) the supplier's name.
 export function classifyDoc(text, inv, ownerNames = [], ownerIds = []) {
   const t = String(text || '').replace(/\s+/g, ' '), low = lc(t);

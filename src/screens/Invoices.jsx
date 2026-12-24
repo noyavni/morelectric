@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
-import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo, isVagueSupplier, guessOwnerTaxId, ownerIdsOf } from '../util.js';
+import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo, isVagueSupplier, guessOwnerTaxId, ownerIdsOf, readBill, isBrand, usageText } from '../util.js';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -195,7 +195,7 @@ export default function Invoices({ profile }) {
             return (
               <section className="month" key={g.k}>
                 <button className="month-head ghost" onClick={() => setOpenGroup(isOpen ? null : g.k)} aria-expanded={isOpen}>
-                  <span>{by === 'sender' && '📁 '}<b>{title}</b>{isId && <span className="muted small"> ח.פ {g.k.slice(3)}</span>}{gRule?.topic && <span className="muted small"> · {invTopic(gRule.topic)[2]}</span>} <span className="muted">· {g.items.length === 1 ? 'קובץ אחד' : `${g.items.length} קבצים`}{g.total ? ` · ${money(g.total)}` : ''}</span></span>
+                  <span>{by === 'sender' && '📁 '}<b>{title}</b>{isId && <span className="muted small"> ח.פ {g.k.slice(3)}</span>}{gRule?.topic && <span className="muted small"> · {invTopic(gRule.topic)[2]}</span>} <span className="muted">· {g.items.length === 1 ? 'קובץ אחד' : `${g.items.length} קבצים`}{g.total ? ` · ${money(g.total)}` : ''}{(() => { const u = g.items.reduce((a, x) => ({ kwh: (a.kwh || 0) + (x.usage?.kwh || 0), m3: (a.m3 || 0) + (x.usage?.m3 || 0) }), {}); return u.kwh || u.m3 ? ` · ${usageText(u)}` : ''; })()}</span></span>
                   <span className="muted small">{shortDate(g.items[0].date)}</span>
                 </button>
                 {isOpen && <>
@@ -207,7 +207,7 @@ export default function Invoices({ profile }) {
                         <span className="no" aria-hidden="true">{by === 'sender' ? String(g.items.indexOf(x) + 1).padStart(2, '0') : '📄'}</span>
                         <button className="ghost inv-main" onClick={() => show(x)}>
                           <b>{by === 'sender' ? `${shortDate(x.date)} · ${x.subject || x.fileName}` : (x.supplier || x.fileName)}</b>
-                          <span className="muted small">{shortDate(x.date)}{x.amount != null ? ` · ${money(x.amount)}` : ''}{by === 'topic' && x.subject ? ` · ${x.subject}` : ''}</span>
+                          <span className="muted small">{shortDate(x.date)}{x.amount != null ? ` · ${money(x.amount)}` : ''}{x.usage ? ` · ${usageText(x.usage)}` : ''}{by === 'topic' && x.subject ? ` · ${x.subject}` : ''}</span>
                         </button>
                         <button className="ghost" onClick={() => setEdit(x)} aria-label={`עריכת ${x.supplier || x.fileName}`}>✎</button>
                         <DeleteBtn items={[x]} label={x.subject || x.supplier || x.fileName} onDone={load} />
@@ -239,7 +239,7 @@ export default function Invoices({ profile }) {
                       <span className="no">{x.no}</span>
                       <button className="ghost inv-main" onClick={() => show(x)}>
                         <b>{x.supplier || x.fileName}</b>
-                        <span className="muted small">{invTopic(invTopicOf(x))[2]} {shortDate(x.date)}{x.amount != null ? ` · ${money(x.amount)}` : ''}{!x.dateChecked ? ' · קורא תאריך…' : ''}{x.source === 'upload' ? ' · הועלה ידנית' : ''}</span>
+                        <span className="muted small">{invTopic(invTopicOf(x))[2]} {shortDate(x.date)}{x.amount != null ? ` · ${money(x.amount)}` : ''}{x.usage ? ` · ${usageText(x.usage)}` : ''}{!x.dateChecked ? ' · קורא תאריך…' : ''}{x.source === 'upload' ? ' · הועלה ידנית' : ''}</span>
                       </button>
                       <button className="ghost" onClick={() => setEdit(x)} aria-label={`עריכת חשבונית ${x.no}`}>✎</button>
                       <DeleteBtn items={[x]} label={`חשבונית ${x.no}`} onDone={load} />
@@ -415,7 +415,13 @@ function CleanOld({ list, onDone }) {
 // read = what readInvoicePdf found (text, logos). list = the other files, to know a logo seen before.
 function smartFields(inv, read, profile, rules = {}, list = []) {
   const text = read?.text, logos = read?.logos || [];
-  if (inv.manual) return logos.length ? { logos } : {};
+  const bill = readBill(text);
+  if (inv.manual) {
+    // set by hand: only a company's bill filed under another company is moved, and the usage is added
+    const out = { ...(logos.length ? { logos } : {}), ...(bill.usage ? { usage: bill.usage } : {}) };
+    if (bill.brand && bill.brand !== inv.supplier && (isBrand(inv.supplier) || isVagueSupplier(inv.supplier))) Object.assign(out, { supplier: bill.brand, topic: bill.topic, kind: 'expense', taxId: '', brand: true });
+    return out;
+  }
   if (!text && !logos.length) return {};
   const owners = [profile?.name, 'MOR ELECTRIC', 'מור אלקטריק', 'מור חשמל'].filter(Boolean);
   const mine = ownerIdsOf(rules);
@@ -436,6 +442,11 @@ function smartFields(inv, read, profile, rules = {}, list = []) {
   // a quote stays a quote, even from a supplier whose invoices are income or expense
   if (notInvoice(`${inv.subject || ''} ${inv.fileName || ''}`) || c.kind === 'other') out.kind = 'other';
   if (out.byLogo && !c.supplier && out.topic === 'other') { const same = list.find(x => x.supplier === out.supplier && x.topic); if (same) out.topic = same.topic; }
+  // an electricity, water or phone bill: the company named in it, whoever forwarded the email
+  // (not when the document has another business's number on it, nor for the owner's own documents)
+  if (bill.brand && !c.taxId && out.kind !== 'income') { out.supplier = bill.brand; out.topic = bill.topic; if (out.kind !== 'other') out.kind = 'expense'; if (!c.taxId) out.taxId = ''; out.manual = true; out.brand = true; delete out.byLogo; }
+  else if (bill.topic && (out.topic === 'other' || out.topic === 'materials')) out.topic = bill.topic;
+  if (bill.usage) out.usage = bill.usage;
   return out;
 }
 
@@ -470,9 +481,10 @@ function SmartSort({ list, profile, rules, onDone }) {
   const toast = useToast();
   const [prog, setProg] = useState(null);
   const run = async () => {
-    const todo = list.filter(x => !x.manual);
+    // files set by hand are read too when they are bills (phone, electricity, water): to check the company and read the usage
+    const todo = list.filter(x => !x.manual || isBrand(x.supplier) || ['phone', 'utilities'].includes(x.topic));
     if (!todo.length) { toast('כל הקבצים כבר סווגו ידנית'); return; }
-    let changed = 0, moved = 0, failed = 0, byLogo = 0, withLogo = 0;
+    let changed = 0, moved = 0, failed = 0, byLogo = 0, withLogo = 0, brands = 0, used = 0;
     const reads = new Map();
     for (let i = 0; i < todo.length; i++) {
       const x = todo[i]; setProg(`קורא ${i + 1} מתוך ${todo.length}…`);
@@ -489,12 +501,15 @@ function SmartSort({ list, profile, rules, onDone }) {
       const r = reads.get(x.id); if (!r) continue;
       if (r.logos?.length) withLogo++;
       try {
-        const { byLogo: bl, ...f } = smartFields(x, r, profile, rules, known);
+        const { byLogo: bl, brand, ...f } = smartFields(x, r, profile, rules, known);
         if (bl) byLogo++;
-        const date = r.date || (x.date > soon() ? fallbackDay(x) : x.date);
-        const upd = { ...f, ...(x.amount == null && r.amount ? { amount: r.amount } : {}), ...(date !== x.date ? { date } : {}), dateChecked: true };
+        if (brand && f.supplier !== x.supplier) brands++;
+        if (f.usage) used++;
+        const date = x.manual ? x.date : r.date || (x.date > soon() ? fallbackDay(x) : x.date);
+        const upd = x.manual ? f : { ...f, ...(x.amount == null && r.amount ? { amount: r.amount } : {}), ...(date !== x.date ? { date } : {}), dateChecked: true };
+        if (!Object.keys(upd).length) continue;
         if (date !== x.date) changed++;
-        if (f.topic !== invTopicOf(x) || (f.kind && f.kind !== invKindOf(x)) || f.supplier) changed++;
+        if ((f.topic && f.topic !== invTopicOf(x)) || (f.kind && f.kind !== invKindOf(x)) || (f.supplier && f.supplier !== x.supplier)) changed++;
         if (f.kind && f.kind !== invKindOf(x)) moved++;
         await store.saveInvoice({ id: x.id, ...upd });
       } catch { failed++; }
@@ -507,7 +522,7 @@ function SmartSort({ list, profile, rules, onDone }) {
     fresh = await store.listInvoices();
     for (const c of mergeByTaxId(fresh, rules).changes) await store.saveInvoice(c).catch(() => {});
     setProg(null); onDone();
-    toast(`נקראו ${todo.length - failed} קבצים · ${changed} עודכנו${moved ? ` · ${moved} עברו בין הכנסות להוצאות` : ''}${` · לוגו נמצא ב-${withLogo}`}${byLogo ? ` · ${byLogo} זוהו לפי הלוגו` : ''}${failed ? ` · ${failed} לא נקראו` : ''}`);
+    toast(`נקראו ${todo.length - failed} קבצים · ${changed} עודכנו${moved ? ` · ${moved} עברו בין הכנסות להוצאות` : ''}${` · לוגו נמצא ב-${withLogo}`}${byLogo ? ` · ${byLogo} זוהו לפי הלוגו` : ''}${brands ? ` · ${brands} חשבונות עברו לחברה הנכונה` : ''}${used ? ` · צריכה נקראה ב-${used}` : ''}${failed ? ` · ${failed} לא נקראו` : ''}`);
   };
   return <button className="small" disabled={!!prog} onClick={run}>{prog || '🔎 מיון חכם לפי תוכן הקבצים'}</button>;
 }
