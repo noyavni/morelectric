@@ -287,7 +287,11 @@ function importInvoices() {
 function notify_(fresh, failed, stop, more, late) {
   late = late || [];
   const dmy = d => d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4);
-  const me = Session.getEffectiveUser().getEmail();
+  let me = '';
+  try { me = Session.getEffectiveUser().getEmail(); } catch (e) {
+    console.log('⚠️ החשבוניות נכנסו, אבל מייל הסיכום לא נשלח: חסרות הרשאות. באתר לוחצים "העתקת ההגדרות", מדביקים במקום כל התוכן של appsscript.json, שומרים ומריצים שוב setup.');
+    return;
+  }
   if (!me) return;
   const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
   const rows = fresh.slice(0, 60).map(r => '<tr><td>' + esc(r[0]) + '</td><td><b>' + esc(r[1]) + '</b></td><td>' + esc(r[2]) + '</td></tr>').join('');
