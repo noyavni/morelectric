@@ -303,14 +303,27 @@ export const invKindOf = x => x.kind || (notInvoice(`${x.subject || ''} ${x.file
 // ---------- Logos ----------
 // Fingerprints (64-bit, hex) of the images in a document. Close fingerprints = the same logo.
 export const hashDistance = (a, b) => { let d = 0; for (let i = 0; i < 16; i++) { let x = parseInt(a[i], 16) ^ parseInt(b[i], 16); while (x) { d += x & 1; x >>= 1; } } return d; };
-const LOGO_NEAR = 6; // of 64 bits
+const LOGO_NEAR = 4; // of 64 bits
+// A real logo has shape: a near-blank picture (a line, a background, a stamp's edge) looks "like" every other blank picture, so it proves nothing.
+const bitsOf = h => [...String(h)].reduce((a, c) => a + ((parseInt(c, 16) || 0).toString(2).match(/1/g) || []).length, 0);
+export const informativeLogo = h => { const b = bitsOf(h); return b >= 12 && b <= 52; };
+// The company behind an email address: its domain, unless it is a mailbox anyone can open (gmail…) or an invoicing service.
+const FREE_MAIL = /^(gmail|googlemail|yahoo|hotmail|outlook|live|walla|icloud|me|aol|proton|protonmail|012|013|zahav|netvision|bezeqint|privaterelay\.appleid)\./i;
+export const companyDomain = sender => { const d = String(sender || '').toLowerCase().split('@')[1] || ''; return !d || FREE_MAIL.test(d) || PLATFORM_RE.test(d) ? '' : d.replace(/^(mail|email|e|noreply|no-reply|notify|info|billing|invoice|invoices)\./, ''); };
+// A readable name from a company domain: dhl.co.il → DHL, my-shop.com → My Shop
+export const nameFromDomain = d => { const w = String(d || '').split('.')[0]; return !w ? '' : w.length <= 4 ? w.toUpperCase() : w.split(/[-_]/).map(x => x[0].toUpperCase() + x.slice(1)).join(' '); };
 // Which known supplier has this logo? Only an answer when the logo points to one supplier
 // (a card-company or "paid with" image on many suppliers' invoices identifies nobody).
-export function supplierByLogo(logos, list, selfId) {
-  if (!logos?.length) return null;
+export function supplierByLogo(logos, list, selfId, sender = '') {
+  logos = (logos || []).filter(informativeLogo);
+  if (!logos.length) return null;
+  const mineDomain = companyDomain(sender);
   const found = new Map();
   for (const x of list) {
     if (x.id === selfId || !x.logos?.length || !(x.taxId || x.supplier)) continue;
+    // a file sent from another company's own domain is another company, whatever its pictures look like
+    const theirs = companyDomain(x.sender);
+    if (mineDomain && theirs && mineDomain !== theirs) continue;
     if (!/[^\s]/.test(x.supplier || '') && !x.taxId) continue;
     if (x.logos.some(a => logos.some(b => hashDistance(a, b) <= LOGO_NEAR))) {
       const k = x.taxId ? `id:${x.taxId}` : `name:${normName(x.supplier)}`;
@@ -329,6 +342,7 @@ export function supplierByLogo(logos, list, selfId) {
 export function mergeByLogo(list, rules = {}) {
   const mine = new Set(ownerIdsOf(rules));
   list = list.map(x => (mine.has(x.taxId) ? { ...x, taxId: '' } : x));
+  list = list.map(x => (x.logos?.length ? { ...x, logos: x.logos.filter(informativeLogo) } : x));
   const withLogo = list.filter(x => x.logos?.length);
   // 1. near-identical fingerprints are one logo
   const hashes = [...new Set(withLogo.flatMap(x => x.logos))], hp = hashes.map((_, i) => i);
@@ -342,7 +356,9 @@ export function mergeByLogo(list, rules = {}) {
   // 3. files that share a real logo are one business
   const fp = new Map(withLogo.map(x => [x.id, x.id])), ff = a => (fp.get(a) === a ? a : (fp.set(a, ff(fp.get(a))), fp.get(a)));
   const owner = {};
-  for (const x of withLogo) for (const h of x.logos) { const l = logoOf(h); if (generic.has(l)) continue; if (owner[l]) fp.set(ff(x.id), ff(owner[l])); else owner[l] = x.id; }
+  const byId = Object.fromEntries(withLogo.map(x => [x.id, x]));
+  const clash = (a, b) => { const da = companyDomain(byId[a]?.sender), db = companyDomain(byId[b]?.sender); return da && db && da !== db; };
+  for (const x of withLogo) for (const h of x.logos) { const l = logoOf(h); if (generic.has(l)) continue; if (owner[l]) { if (!clash(x.id, owner[l])) fp.set(ff(x.id), ff(owner[l])); } else owner[l] = x.id; }
   const clusters = new Map();
   for (const x of withLogo) { const r = ff(x.id); clusters.set(r, [...(clusters.get(r) || []), x]); }
   const changes = []; let merged = 0;

@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
-import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo, isVagueSupplier, guessOwnerTaxId, ownerIdsOf, readBill, isBrand, usageText } from '../util.js';
+import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo, isVagueSupplier, guessOwnerTaxId, ownerIdsOf, readBill, isBrand, usageText, companyDomain, nameFromDomain } from '../util.js';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -433,9 +433,11 @@ function smartFields(inv, read, profile, rules = {}, list = []) {
   if (mine.includes(inv.taxId) && !c.taxId) out.taxId = '';
   const hasId = c.taxId || (inv.taxId && !mine.includes(inv.taxId));
   if (!hasId && (vague || !c.supplier)) {
-    const m = supplierByLogo(logos, list, inv.id);
+    const m = supplierByLogo(logos, list, inv.id, inv.sender);
     if (m && (vague || !inv.supplier)) { out.supplier = m.supplier; if (m.taxId) out.taxId = m.taxId; if (m.kind && !c.kind) out.kind = m.kind; out.byLogo = true; }
     else if (m && m.taxId && normName(m.supplier) === normName(inv.supplier)) { out.taxId = m.taxId; out.byLogo = true; }
+    // nothing known: a new business gets its own folder, named after its email domain (noreply@dhl.co.il → DHL)
+    else if (!m && vague && !c.supplier && companyDomain(inv.sender)) out.supplier = nameFromDomain(companyDomain(inv.sender));
   }
   const r = ruleFor({ taxId: out.taxId || inv.taxId, supplier: out.supplier || inv.supplier }, rules);
   if (r) { if (r.topic) out.topic = r.topic; if (r.kind) out.kind = r.kind; if (r.name) out.supplier = r.name; }
