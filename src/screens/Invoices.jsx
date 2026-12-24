@@ -347,11 +347,11 @@ function GmailSetup({ profile }) {
   const [fnUrl, setFnUrl] = useState(() => localStorage.getItem('gmail-fn-url') || '');
   const urlOk = !fnUrl || /^https:\/\/[a-z0-9]+\.supabase\.co\/functions\/v1\/[\w-]+\/?$/.test(fnUrl.trim());
   const setUrl = v => { setFnUrl(v); localStorage.setItem('gmail-fn-url', v.trim()); };
-  let code = gmailScript(fnUrl.trim() && urlOk ? fnUrl.trim().replace(/\/$/, '') : store.importUrl(), token, fromYear);
+  let code = gmailScript(fnUrl.trim() && urlOk ? fnUrl.trim().replace(/\/$/, '') : store.importUrl(), token, fromYear, location.href.split('#')[0]);
   if (all) code = code.replace(GMAIL_QUERY, 'has:attachment filename:pdf -subject:"הצעת מחיר"');
   return (
     <>
-      <p className="muted small" style={{ margin: '4px 0' }}>סקריפט קטן בתוך חשבון ה-Google שלך קורא את המיילים (קריאה בלבד), מוצא קבצי PDF ומכניס אותם לכאן, פעם ביום (בסביבות 6 בבוקר). בפעם הראשונה הוא מושך גם את כל הישנים. הכול מסודר לפי חודש, לפי שולח ולפי נושא.</p>
+      <p className="muted small" style={{ margin: '4px 0' }}>סקריפט קטן בתוך חשבון ה-Google שלך קורא את המיילים (בלי לשנות או למחוק אף מייל), מוצא חשבוניות PDF ומכניס אותן לכאן פעם ביום, בסביבות 6 בבוקר. בפעם הראשונה הוא מושך את כל החשבוניות מינואר וממשיך לבד עד שסיים. הוא נותן לכל קובץ את שם העסק לפי אותם כללים כמו כאן, מדלג על קבצים כפולים ועל הצעות מחיר, ושולח לך מייל סיכום כשנכנסו חשבוניות חדשות.</p>
       {store.mode === 'local' && <p className="demo-note">מצב הדגמה: הקבצים כאן הם דוגמאות. באתר האמיתי הסקריפט מכיל את המפתח הפרטי שלך.</p>}
       <button className={open ? '' : 'pri'} onClick={start} aria-expanded={open}>{open ? 'הסתרת ההוראות' : 'חיבור ה-Gmail שלי'}</button>
       {err && <p className="err" role="alert">{err}</p>}
@@ -376,8 +376,8 @@ function GmailSetup({ profile }) {
         <li>כדי שהגישה תהיה לקריאה בלבד: ⚙️ <b>Project Settings</b> ← מסמנים <b dir="ltr">Show "appsscript.json" manifest file in editor</b>. חוזרים לעורך, פותחים את <b dir="ltr">appsscript.json</b>, מוחקים הכול ומדביקים:
           <div className="row-gap" style={{ marginTop: 6 }}><button type="button" onClick={() => copy(gmailManifest, toast)}>העתקת ההגדרות</button></div></li>
         <li>שומרים (💾), בוחרים למעלה את הפונקציה <b dir="ltr">setup</b> ולוחצים <b dir="ltr">Run</b>.</li>
-        <li>Google יבקש אישור: <b dir="ltr">Review permissions</b> ← בוחרים את החשבון. אם מופיע "Google hasn’t verified this app", זה בגלל שזה סקריפט שלך: <b dir="ltr">Advanced</b> ← <b dir="ltr">Go to … (unsafe)</b> ← <b dir="ltr">Allow</b>. ההרשאות: קריאת מיילים, שליחה למערכת והרצה מתוזמנת.</li>
-        <li>זהו. בתחתית מופיע כמה קבצים נכנסו. אם יש הרבה מיילים, ההמשך נמשך לבד בכל יום. כדי למשוך מיד, מריצים שוב את importInvoices.</li>
+        <li>Google יבקש אישור: <b dir="ltr">Review permissions</b> ← בוחרים את החשבון. אם מופיע "Google hasn’t verified this app", זה בגלל שזה סקריפט שלך: <b dir="ltr">Advanced</b> ← <b dir="ltr">Go to … (unsafe)</b> ← <b dir="ltr">Allow</b>. ההרשאות: קריאת מיילים, שליחה למערכת, הרצה מתוזמנת ושליחת מייל סיכום אליך בלבד.</li>
+        <li>זהו. בתחתית מופיע כמה קבצים נכנסו. אם יש הרבה מיילים, הסקריפט ממשיך לבד כל 10 דקות עד שסיים, ואחר כך רץ פעם ביום. כשנכנסות חשבוניות חדשות יגיע אליך מייל סיכום.</li>
       </ol>}
     </>
   );
