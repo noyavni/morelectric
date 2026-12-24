@@ -12,10 +12,10 @@ const QUERY_ = '${GMAIL_QUERY.replace(/'/g, "\\'")}';
 // מושכים רק מיילים מהתאריך הזה והלאה
 const FROM_ = '${fromYear}/01/01';
 
-// מריצים פעם אחת: מתזמן ריצה כל שעה ומושך את כל החשבוניות הקיימות.
+// מריצים פעם אחת: מתזמן ריצה פעם ביום (בסביבות 6 בבוקר) ומושך את כל החשבוניות הקיימות.
 function setup() {
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('importInvoices').timeBased().everyHours(1).create();
+  ScriptApp.newTrigger('importInvoices').timeBased().everyDays(1).atHour(6).inTimezone('Asia/Jerusalem').create();
   importInvoices();
 }
 

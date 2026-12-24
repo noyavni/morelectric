@@ -347,7 +347,7 @@ function GmailSetup({ profile }) {
   if (all) code = code.replace(GMAIL_QUERY, 'has:attachment filename:pdf -subject:"הצעת מחיר"');
   return (
     <>
-      <p className="muted small" style={{ margin: '4px 0' }}>סקריפט קטן בתוך חשבון ה-Google שלך קורא את המיילים (קריאה בלבד), מוצא קבצי PDF ומכניס אותם לכאן, כל שעה. בפעם הראשונה הוא מושך גם את כל הישנים. הכול מסודר לפי חודש, לפי שולח ולפי נושא.</p>
+      <p className="muted small" style={{ margin: '4px 0' }}>סקריפט קטן בתוך חשבון ה-Google שלך קורא את המיילים (קריאה בלבד), מוצא קבצי PDF ומכניס אותם לכאן, פעם ביום (בסביבות 6 בבוקר). בפעם הראשונה הוא מושך גם את כל הישנים. הכול מסודר לפי חודש, לפי שולח ולפי נושא.</p>
       {store.mode === 'local' && <p className="demo-note">מצב הדגמה: הקבצים כאן הם דוגמאות. באתר האמיתי הסקריפט מכיל את המפתח הפרטי שלך.</p>}
       <button className={open ? '' : 'pri'} onClick={start} aria-expanded={open}>{open ? 'הסתרת ההוראות' : 'חיבור ה-Gmail שלי'}</button>
       {err && <p className="err" role="alert">{err}</p>}
@@ -373,7 +373,7 @@ function GmailSetup({ profile }) {
           <div className="row-gap" style={{ marginTop: 6 }}><button type="button" onClick={() => copy(gmailManifest, toast)}>העתקת ההגדרות</button></div></li>
         <li>שומרים (💾), בוחרים למעלה את הפונקציה <b dir="ltr">setup</b> ולוחצים <b dir="ltr">Run</b>.</li>
         <li>Google יבקש אישור: <b dir="ltr">Review permissions</b> ← בוחרים את החשבון. אם מופיע "Google hasn’t verified this app", זה בגלל שזה סקריפט שלך: <b dir="ltr">Advanced</b> ← <b dir="ltr">Go to … (unsafe)</b> ← <b dir="ltr">Allow</b>. ההרשאות: קריאת מיילים, שליחה למערכת והרצה מתוזמנת.</li>
-        <li>זהו. בתחתית מופיע כמה קבצים נכנסו. אם יש הרבה מיילים, ההמשך נמשך לבד בכל שעה.</li>
+        <li>זהו. בתחתית מופיע כמה קבצים נכנסו. אם יש הרבה מיילים, ההמשך נמשך לבד בכל יום. כדי למשוך מיד, מריצים שוב את importInvoices.</li>
       </ol>}
     </>
   );
