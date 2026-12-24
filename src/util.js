@@ -152,7 +152,7 @@ export const BRANDS = [
   ['בזק אנרג\'י', 'utilities', /בזק אנרג['׳]?י|bezeq energy/gi],
   ['אלקטרה פאוור', 'utilities', /אלקטרה פאוור|electra power/gi],
   ['סלקום', 'phone', /סלקום|cellcom/gi],
-  ['Partner', 'phone', /פרטנר|partner/gi],
+  ['Partner', 'phone', /פרטנר תקשורת|חברת פרטנר|פרטנר בע["״]?מ|פרטנר|partner communications|partner/gi],
   ['בזק', 'phone', /בזק|bezeq/gi],
   ['פלאפון', 'phone', /פלאפון|pelephone/gi],
   ['HOT', 'phone', /(?<![a-z])hot(?![a-z])|הוט מובייל|הוט טלקום/gi],
@@ -160,28 +160,22 @@ export const BRANDS = [
   ['הום סימיקארד', 'phone', /סימיקארד|simicard/gi],
 ];
 export const isBrand = s => BRANDS.some(b => b[0] === s);
+// The company numbers (ח.פ) of the big companies: a document that carries one is theirs, whatever else it says
+export const BRAND_IDS = { '520044314': 'Partner', '511930125': 'סלקום', '520031931': 'בזק', '520000472': 'חברת החשמל' };
+const BRAND_TOPIC = Object.fromEntries(BRANDS.map(([n, t]) => [n, t]));
+// The company's full registered name: written even once, the document is theirs
+const BRAND_FULL = [
+  ['Partner', /פרטנר תקשורת|חברת פרטנר|פרטנר בע["״]?מ|partner communications/i],
+  ['סלקום', /סלקום ישראל|cellcom israel/i],
+  ['בזק', /בזק החברה הישראלית|בזק בע["״]?מ/i],
+  ['חברת החשמל', /חברת החשמל לישראל|israel electric/i],
+];
 const NUM = '(\\d[\\d,]*(?:\\.\\d+)?)';
 const UNITS = [
   ['kwh', 'קוט["״\'׳]?ש|קווט["״\'׳]?ש|קילו[- ]?וואט(?:[- ]?שעה)?|kwh'],
   ['m3', 'מ["״\'׳]ק|מטר מעוקב|מטרים מעוקבים|קוב|m3|m³'],
 ];
-export function readBill(text) {
-  const t = String(text || '').replace(/\s+/g, ' ');
-  let brand = null, second = 0;
-  // "סלקום אנרג'י" also says "סלקום": the words of an electricity supplier's name are not counted again for the phone company
-  let rest = t;
-  for (const [, topic, re] of BRANDS) if (topic === 'utilities') rest = rest.replace(re, ' ');
-  for (const [name, topic, re] of BRANDS) {
-    const n = ((topic === 'utilities' ? t : rest).match(re) || []).length;
-    if (!n) continue;
-    if (!brand || n > brand.n) { second = brand ? brand.n : 0; brand = { name, topic, n }; } else if (n > second) second = n;
-  }
-  // a clear winner only: named at least twice, and more than any other company
-  if (brand && (brand.n < 2 || brand.n === second)) brand = null;
-  // an electricity supplier named even once, in a bill that counts kilowatt-hours, is that supplier
-  const energy = BRANDS.find(([name, topic, re]) => topic === 'utilities' && / אנרג|פאוור/.test(name) && (t.match(re) || []).length);
-  if (energy && /קוט["״'׳]?ש|קילו[- ]?וואט|kwh|חשבון חשמל/i.test(t)) brand = { name: energy[0], topic: 'utilities', n: 99 };
-  // usage: the biggest amount next to the unit, leaving out meter readings
+function readUsage(t) {
   const usage = {};
   for (const [k, unit] of UNITS) {
     const num = m => Number(m[1].replace(/,/g, ''));
@@ -199,6 +193,31 @@ export function readBill(text) {
     }
     if (best) usage[k] = best;
   }
+  return Object.keys(usage).length ? usage : null;
+}
+export function readBill(text) {
+  const t = String(text || '').replace(/\s+/g, ' ');
+  // its company number decides first
+  for (const [id, name] of Object.entries(BRAND_IDS)) {
+    const re = new RegExp(id.split('').join('[\\s-]?'));
+    if (re.test(t) && !/אנרג|energy/i.test(t)) return { brand: name, topic: BRAND_TOPIC[name], usage: readUsage(t), byId: id };
+  }
+  let brand = null, second = 0;
+  if (!/אנרג|energy/i.test(t)) for (const [name, re] of BRAND_FULL) if (re.test(t)) return { brand: name, topic: BRAND_TOPIC[name], usage: readUsage(t), full: true };
+  // "סלקום אנרג'י" also says "סלקום": the words of an electricity supplier's name are not counted again for the phone company
+  let rest = t;
+  for (const [, topic, re] of BRANDS) if (topic === 'utilities') rest = rest.replace(re, ' ');
+  for (const [name, topic, re] of BRANDS) {
+    const n = ((topic === 'utilities' ? t : rest).match(re) || []).length;
+    if (!n) continue;
+    if (!brand || n > brand.n) { second = brand ? brand.n : 0; brand = { name, topic, n }; } else if (n > second) second = n;
+  }
+  // a clear winner only: named at least twice, and more than any other company
+  if (brand && (brand.n < 2 || brand.n === second)) brand = null;
+  // an electricity supplier named even once, in a bill that counts kilowatt-hours, is that supplier
+  const energy = BRANDS.find(([name, topic, re]) => topic === 'utilities' && / אנרג|פאוור/.test(name) && (t.match(re) || []).length);
+  if (energy && /קוט["״'׳]?ש|קילו[- ]?וואט|kwh|חשבון חשמל/i.test(t)) brand = { name: energy[0], topic: 'utilities', n: 99 };
+  const usage = readUsage(t) || {};
   // the company's own bill, not a document that only mentions it ("תיאום עם חברת החשמל")
   const billish = brand && (brand.topic === 'utilities'
     ? !!(usage.kwh || usage.m3) || /חשבון (?:חשמל|מים)|תקופת (?:החשבון|חיוב)|מספר חוזה|חשבון חוזה|מס' חוזה|מספר צרכן|מונה|billing period|contract no|meter/i.test(t)

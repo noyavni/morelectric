@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
-import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo, isVagueSupplier, guessOwnerTaxId, ownerIdsOf, readBill, isBrand, usageText, companyDomain, nameFromDomain, energyByAmount } from '../util.js';
+import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo, isVagueSupplier, guessOwnerTaxId, ownerIdsOf, readBill, isBrand, usageText, companyDomain, nameFromDomain, energyByAmount, BRAND_IDS } from '../util.js';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -419,7 +419,11 @@ function smartFields(inv, read, profile, rules = {}, list = []) {
   if (inv.manual) {
     // set by hand: only a company's bill filed under another company is moved, and the usage is added
     const out = { ...(logos.length ? { logos } : {}), ...(bill.usage ? { usage: bill.usage } : {}) };
-    if (bill.brand && bill.brand !== inv.supplier && (isBrand(inv.supplier) || isVagueSupplier(inv.supplier))) Object.assign(out, { supplier: bill.brand, topic: bill.topic, kind: 'expense', taxId: '', brand: true });
+    // (the company's own number in the document moves it from any folder)
+    // (its company number or full registered name moves it from any folder, unless another business's number is on it)
+    const other = bill.brand && !bill.byId ? classifyDoc(text || '', inv, [profile?.name, 'MOR ELECTRIC'].filter(Boolean), ownerIdsOf(rules)).taxId : '';
+    const strong = bill.byId || (bill.full && (!other || BRAND_IDS[other] === bill.brand));
+    if (bill.brand && bill.brand !== inv.supplier && (strong || isBrand(inv.supplier) || isVagueSupplier(inv.supplier))) Object.assign(out, { supplier: bill.brand, topic: bill.topic, kind: 'expense', taxId: bill.byId || '', brand: true });
     return out;
   }
   if (!text && !logos.length) return {};
@@ -446,7 +450,7 @@ function smartFields(inv, read, profile, rules = {}, list = []) {
   if (out.byLogo && !c.supplier && out.topic === 'other') { const same = list.find(x => x.supplier === out.supplier && x.topic); if (same) out.topic = same.topic; }
   // an electricity, water or phone bill: the company named in it, whoever forwarded the email
   // (not when the document has another business's number on it, nor for the owner's own documents)
-  if (bill.brand && !c.taxId && out.kind !== 'income') { out.supplier = bill.brand; out.topic = bill.topic; if (out.kind !== 'other') out.kind = 'expense'; if (!c.taxId) out.taxId = ''; out.manual = true; out.brand = true; delete out.byLogo; }
+  if (bill.brand && (!c.taxId || c.taxId === bill.byId) && out.kind !== 'income') { out.supplier = bill.brand; out.topic = bill.topic; if (out.kind !== 'other') out.kind = 'expense'; out.taxId = bill.byId || ''; out.manual = true; out.brand = true; delete out.byLogo; }
   else if (bill.topic && (out.topic === 'other' || out.topic === 'materials')) out.topic = bill.topic;
   if (bill.usage) out.usage = bill.usage;
   return out;
