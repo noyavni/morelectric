@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
-import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo, isVagueSupplier, guessOwnerTaxId, ownerIdsOf, readBill, isBrand, usageText, companyDomain, nameFromDomain } from '../util.js';
+import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo, isVagueSupplier, guessOwnerTaxId, ownerIdsOf, readBill, isBrand, usageText, companyDomain, nameFromDomain, energyByAmount } from '../util.js';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -523,6 +523,11 @@ function SmartSort({ list, profile, rules, onDone }) {
     for (const c of mergeByLogo(fresh, rules).changes) await store.saveInvoice(c).catch(() => {});
     fresh = await store.listInvoices();
     for (const c of mergeByTaxId(fresh, rules).changes) await store.saveInvoice(c).catch(() => {});
+    // a phone company's bill far above its usual monthly amount: its electricity bill
+    fresh = await store.listInvoices();
+    const energy = energyByAmount(fresh);
+    for (const { usual, amount, ...c } of energy) await store.saveInvoice(c).catch(() => {});
+    brands += energy.length;
     setProg(null); onDone();
     toast(`נקראו ${todo.length - failed} קבצים · ${changed} עודכנו${moved ? ` · ${moved} עברו בין הכנסות להוצאות` : ''}${` · לוגו נמצא ב-${withLogo}`}${byLogo ? ` · ${byLogo} זוהו לפי הלוגו` : ''}${brands ? ` · ${brands} חשבונות עברו לחברה הנכונה` : ''}${used ? ` · צריכה נקראה ב-${used}` : ''}${failed ? ` · ${failed} לא נקראו` : ''}`);
   };

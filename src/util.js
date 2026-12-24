@@ -147,6 +147,10 @@ const lc = s => String(s || '').toLowerCase();
 export const BRANDS = [
   ['חברת החשמל', 'utilities', /חברת החשמל|חברת חשמל לישראל|iec\.co\.il|israel electric/gi],
   ['מעיינות השרון', 'utilities', /מעיינות השרון|mei[- ]?sharon/gi],
+  // electricity suppliers that share a name with a phone company: their own entry, checked before the phone company
+  ['סלקום אנרג\'י', 'utilities', /סלקום אנרג['׳]?י|סלקום energy|cellcom energy/gi],
+  ['בזק אנרג\'י', 'utilities', /בזק אנרג['׳]?י|bezeq energy/gi],
+  ['אלקטרה פאוור', 'utilities', /אלקטרה פאוור|electra power/gi],
   ['סלקום', 'phone', /סלקום|cellcom/gi],
   ['Partner', 'phone', /פרטנר|partner/gi],
   ['בזק', 'phone', /בזק|bezeq/gi],
@@ -164,13 +168,19 @@ const UNITS = [
 export function readBill(text) {
   const t = String(text || '').replace(/\s+/g, ' ');
   let brand = null, second = 0;
+  // "סלקום אנרג'י" also says "סלקום": the words of an electricity supplier's name are not counted again for the phone company
+  let rest = t;
+  for (const [, topic, re] of BRANDS) if (topic === 'utilities') rest = rest.replace(re, ' ');
   for (const [name, topic, re] of BRANDS) {
-    const n = (t.match(re) || []).length;
+    const n = ((topic === 'utilities' ? t : rest).match(re) || []).length;
     if (!n) continue;
     if (!brand || n > brand.n) { second = brand ? brand.n : 0; brand = { name, topic, n }; } else if (n > second) second = n;
   }
   // a clear winner only: named at least twice, and more than any other company
   if (brand && (brand.n < 2 || brand.n === second)) brand = null;
+  // an electricity supplier named even once, in a bill that counts kilowatt-hours, is that supplier
+  const energy = BRANDS.find(([name, topic, re]) => topic === 'utilities' && / אנרג|פאוור/.test(name) && (t.match(re) || []).length);
+  if (energy && /קוט["״'׳]?ש|קילו[- ]?וואט|kwh|חשבון חשמל/i.test(t)) brand = { name: energy[0], topic: 'utilities', n: 99 };
   // usage: the biggest amount next to the unit, leaving out meter readings
   const usage = {};
   for (const [k, unit] of UNITS) {
@@ -196,6 +206,19 @@ export function readBill(text) {
   if (!billish) brand = null;
   const topic = brand ? brand.topic : usage.kwh || usage.m3 ? 'utilities' : '';
   return { brand: brand?.name || '', topic, usage: Object.keys(usage).length ? usage : null };
+}
+// Phone and internet cost about the same every month; an electricity bill changes and is higher.
+// Within one phone company's files, a bill far above its usual monthly amount is the company's electricity bill (סלקום → סלקום אנרג'י).
+export const ENERGY_OF = { 'סלקום': 'סלקום אנרג\'י', 'בזק': 'בזק אנרג\'י' };
+export function energyByAmount(list) {
+  const out = [];
+  for (const [phone, energy] of Object.entries(ENERGY_OF)) {
+    const items = list.filter(x => x.supplier === phone && x.amount > 0 && !x.usage?.kwh);
+    if (items.length < 3) continue;
+    const a = items.map(x => x.amount).sort((p, q) => p - q), usual = a[Math.floor(a.length / 2)];
+    for (const x of items) if (x.amount > usual * 1.6 && x.amount - usual > 80) out.push({ id: x.id, supplier: energy, topic: 'utilities', kind: 'expense', usual, amount: x.amount });
+  }
+  return out;
 }
 export const usageText = u => [u?.kwh && `⚡ ${Math.round(u.kwh).toLocaleString('he-IL')} קוט"ש`, u?.m3 && `💧 ${u.m3.toLocaleString('he-IL')} מ"ק`].filter(Boolean).join(' · ');
 // Reads the text of a document and decides: topic, income or expense, and (when the sender is vague) the supplier's name.
