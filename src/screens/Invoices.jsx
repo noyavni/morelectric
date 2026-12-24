@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
-import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo } from '../util.js';
+import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo, isVagueSupplier, guessOwnerTaxId, ownerIdsOf } from '../util.js';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -163,6 +163,7 @@ export default function Invoices({ profile }) {
         </div>}
         {kind === 'income' && <p className="muted small kind-note">מסמכים שהפקת בחשבונית ירוקה (מורנינג) ועותק שלהם הגיע למייל. הם לא נכללים בהוצאות. ספק ששולח לך דרך חשבונית ירוקה מגיע לכאן גם הוא: פותחים ✎ ומעבירים להוצאות.</p>}
         {kind === 'income' && !list.length && <div className="empty">עוד אין כאן מסמכים מחשבונית ירוקה.</div>}
+        {raw.length > 0 && <OwnerNumber list={raw} rules={rules} onDone={load} />}
         {raw.length > 0 && <div className="row-gap" style={{ margin: '0 0 8px', alignItems: 'center' }}>
           <SmartSort list={raw} profile={profile} rules={rules} onDone={load} />
           <MergeIds list={raw} rules={rules} onDone={load} />
@@ -417,11 +418,15 @@ function smartFields(inv, read, profile, rules = {}, list = []) {
   if (inv.manual) return logos.length ? { logos } : {};
   if (!text && !logos.length) return {};
   const owners = [profile?.name, 'MOR ELECTRIC', 'מור אלקטריק', 'מור חשמל'].filter(Boolean);
-  const c = classifyDoc(text || '', inv, owners);
+  const mine = ownerIdsOf(rules);
+  const c = classifyDoc(text || '', inv, owners, mine);
   const out = { topic: c.topic, ...(c.kind ? { kind: c.kind } : {}), ...(c.supplier ? { supplier: c.supplier } : {}), ...(c.taxId ? { taxId: c.taxId } : {}), ...(logos.length ? { logos } : {}) };
   // no company number in the text, and no clear name: the logo tells who it is
-  const vague = !inv.supplier || /^(לא ידוע|greeninvoice|morning)$/i.test(inv.supplier) || /@/.test(inv.supplier);
-  if (!c.taxId && !inv.taxId && (vague || !c.supplier)) {
+  const vague = isVagueSupplier(inv.supplier, owners);
+  // the owner's own number is never a supplier's
+  if (mine.includes(inv.taxId) && !c.taxId) out.taxId = '';
+  const hasId = c.taxId || (inv.taxId && !mine.includes(inv.taxId));
+  if (!hasId && (vague || !c.supplier)) {
     const m = supplierByLogo(logos, list, inv.id);
     if (m && (vague || !inv.supplier)) { out.supplier = m.supplier; if (m.taxId) out.taxId = m.taxId; if (m.kind && !c.kind) out.kind = m.kind; out.byLogo = true; }
     else if (m && m.taxId && normName(m.supplier) === normName(inv.supplier)) { out.taxId = m.taxId; out.byLogo = true; }
@@ -467,7 +472,7 @@ function SmartSort({ list, profile, rules, onDone }) {
   const run = async () => {
     const todo = list.filter(x => !x.manual);
     if (!todo.length) { toast('כל הקבצים כבר סווגו ידנית'); return; }
-    let changed = 0, moved = 0, failed = 0, byLogo = 0;
+    let changed = 0, moved = 0, failed = 0, byLogo = 0, withLogo = 0;
     const reads = new Map();
     for (let i = 0; i < todo.length; i++) {
       const x = todo[i]; setProg(`קורא ${i + 1} מתוך ${todo.length}…`);
@@ -476,12 +481,13 @@ function SmartSort({ list, profile, rules, onDone }) {
     // what each file says about itself (number, name, logos), so the logos can teach each other
     const known = list.map(x => {
       const r = reads.get(x.id); if (!r) return x;
-      const c = classifyDoc(r.text || '', x, [profile?.name, 'MOR ELECTRIC'].filter(Boolean));
+      const c = classifyDoc(r.text || '', x, [profile?.name, 'MOR ELECTRIC'].filter(Boolean), ownerIdsOf(rules));
       return { ...x, logos: r.logos?.length ? r.logos : x.logos, ...(c.taxId ? { taxId: c.taxId } : {}), ...(c.supplier && !x.supplier ? { supplier: c.supplier } : {}) };
     });
     setProg('ממיין…');
     for (const x of todo) {
       const r = reads.get(x.id); if (!r) continue;
+      if (r.logos?.length) withLogo++;
       try {
         const { byLogo: bl, ...f } = smartFields(x, r, profile, rules, known);
         if (bl) byLogo++;
@@ -501,7 +507,7 @@ function SmartSort({ list, profile, rules, onDone }) {
     fresh = await store.listInvoices();
     for (const c of mergeByTaxId(fresh, rules).changes) await store.saveInvoice(c).catch(() => {});
     setProg(null); onDone();
-    toast(`נקראו ${todo.length - failed} קבצים · ${changed} עודכנו${moved ? ` · ${moved} עברו בין הכנסות להוצאות` : ''}${byLogo ? ` · ${byLogo} זוהו לפי הלוגו` : ''}${failed ? ` · ${failed} לא נקראו` : ''}`);
+    toast(`נקראו ${todo.length - failed} קבצים · ${changed} עודכנו${moved ? ` · ${moved} עברו בין הכנסות להוצאות` : ''}${` · לוגו נמצא ב-${withLogo}`}${byLogo ? ` · ${byLogo} זוהו לפי הלוגו` : ''}${failed ? ` · ${failed} לא נקראו` : ''}`);
   };
   return <button className="small" disabled={!!prog} onClick={run}>{prog || '🔎 מיון חכם לפי תוכן הקבצים'}</button>;
 }
@@ -568,4 +574,32 @@ function MergeIds({ list, rules, onDone }) {
 function folderName(g, nameOf) {
   if (g.k.startsWith('id:')) return nameOf[g.k.slice(3)] || g.items.find(x => x.supplier)?.supplier || `עסק ${g.k.slice(3)}`;
   return g.k;
+}
+
+// The owner's own business number appears on their invoices to clients and on suppliers' invoices to them.
+// Taken for a supplier's, it puts everything in one folder: asked once, then never used as a supplier's number.
+function OwnerNumber({ list, rules, onDone }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const known = ownerIdsOf(rules);
+  const g = known.length ? null : guessOwnerTaxId(list);
+  if (!g) return null;
+  const yes = async () => {
+    setBusy(true);
+    try {
+      await store.saveSupplierRules([`owner:${g.id}`], { name: 'מספר העוסק שלי', topic: '', kind: '' });
+      const bad = list.filter(x => x.taxId === g.id && !x.manual);
+      for (const x of bad) await store.saveInvoice({ id: x.id, taxId: '', ...(isVagueSupplier(x.supplier) ? {} : {}) });
+      toast(`נשמר. ${bad.length} קבצים שוחררו מהתיקייה המשותפת. עכשיו מריצים את המיון החכם.`); onDone();
+    } catch (e) { toast(e.message || 'השמירה נכשלה'); }
+    setBusy(false);
+  };
+  return (
+    <div className="due" role="alert">
+      <span>המספר <b dir="ltr">{g.id}</b> מופיע ב-{g.n} מסמכים של עסקים שונים. <b>זה מספר העוסק שלך?</b> אם כן, הוא לא ישמש לזיהוי ספקים, והמסמכים יחולקו לתיקיות של העסקים האמיתיים.</span>
+      <div className="row-gap">
+        <button className="pri" disabled={busy} onClick={yes}>{busy ? 'שומר…' : 'כן, זה המספר שלי'}</button>
+      </div>
+    </div>
+  );
 }

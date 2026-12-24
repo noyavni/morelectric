@@ -141,7 +141,7 @@ const TOPIC_WORDS = {
 };
 const lc = s => String(s || '').toLowerCase();
 // Reads the text of a document and decides: topic, income or expense, and (when the sender is vague) the supplier's name.
-export function classifyDoc(text, inv, ownerNames = []) {
+export function classifyDoc(text, inv, ownerNames = [], ownerIds = []) {
   const t = String(text || '').replace(/\s+/g, ' '), low = lc(t);
   const meta = `${inv.supplier || ''} ${inv.subject || ''} ${inv.fileName || ''}`;
   // topic: the sender's name counts most, then words in the document
@@ -154,23 +154,36 @@ export function classifyDoc(text, inv, ownerNames = []) {
   const best = Object.entries(score).sort((a, b) => b[1] - a[1])[0];
   const topic = best && best[1] >= 2 ? best[0] : 'other';
   // income or expense: who issued it. The issuer is at the top; the customer follows "לכבוד" / "To".
-  const owners = ownerNames.map(lc).filter(n => n.length >= 3);
+  const owners = ownerNames.map(lc).filter(n => n.length >= 3), mine = new Set(ownerIds.map(normTaxId).filter(Boolean));
   const head = low.slice(0, 250);
-  const toOwner = owners.some(n => new RegExp(`(לכבוד|עבור|שם הלקוח|לקוח|to|bill to)\\s*:?\\s*[^\\d]{0,25}${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(low));
+  const esc = n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const TO = '(לכבוד|עבור|שם הלקוח|לקוח|(?<![a-z])(?:bill )?to(?![a-z]))\\s*:?\\s*';
+  const toOwner = owners.some(n => new RegExp(`${TO}[^\\d]{0,25}${esc(n)}`).test(low));
+  // every business number in the document, in order, and whether it follows "לכבוד" (the customer's)
+  const idRe = /([א-תA-Za-z"'״.& -]{0,40}?)\s*(?:בע"מ|בע״מ|Ltd\.?)?\s*[-,|]?\s*(?:ח\.?\s?פ\.?|ע\.?\s?מ\.?|ח"פ|ע"מ|ח״פ|ע״מ|עוסק מורשה|מס' עוסק|מספר עוסק|Company No\.?|Reg\.? No\.?|VAT No\.?|עוסק פטור|ע\.?\s?פ\.?|ע"פ|מספר ע\.?מ\.?|מס\.? עוסק מורשה|עוסק מס'?|תיק עוסק)(?:\s*\/\s*(?:ע\.?\s?מ\.?|ח\.?\s?פ\.?|ע"מ|ח"פ))?\s*(?:מס'?|מספר)?\s*:?\s*(\d[\d\s-]{6,12}\d)/gi;
+  const found = []; let mm, lastEnd = 0;
+  while ((mm = idRe.exec(t))) {
+    const id = normTaxId(mm[2]); if (!id) continue;
+    // only the words since the previous number count: "לכבוד" there means this number is the customer's
+    const before = lc(t.slice(Math.max(lastEnd, mm.index - 60), mm.index + mm[0].length - mm[2].length));
+    lastEnd = mm.index + mm[0].length;
+    found.push({ id, name: mm[1].trim().replace(/^[-,|:\s]+/, ''), at: mm.index, customer: new RegExp(TO).test(before) });
+  }
+  const ownerFirst = found[0] && mine.has(found[0].id) && !found[0].customer;
+  const ownerIsCustomer = found.some(f => mine.has(f.id) && f.customer);
   let kind = '';
   // the title at the top of the document says what it is
   if (notInvoice(t.slice(0, 400)) && !INVOICE_RE.test(t.slice(0, 400))) kind = 'other';
-  else if (toOwner) kind = 'expense';
-  else if (owners.some(n => head.includes(n))) kind = 'income';
-  // the supplier's name: the business name next to its company number (ח.פ / ע.מ / עוסק מורשה)
+  else if (toOwner || ownerIsCustomer) kind = 'expense';
+  else if (ownerFirst || owners.some(n => head.includes(n))) kind = 'income';
+  // the supplier: the first business number that is not the owner's own, nor an invoicing service's, with the name next to it
   let supplier = '', taxId = '';
-  const idRe = /([א-תA-Za-z"'״.& -]{0,40}?)\s*(?:בע"מ|בע״מ|Ltd\.?)?\s*[-,|]?\s*(?:ח\.?\s?פ\.?|ע\.?\s?מ\.?|ח"פ|ע"מ|ח״פ|ע״מ|עוסק מורשה|מס' עוסק|מספר עוסק|Company No\.?|Reg\.? No\.?|VAT No\.?|עוסק פטור|ע\.?\s?פ\.?|ע"פ|מספר ע\.?מ\.?|מס\.? עוסק מורשה|עוסק מס'?|תיק עוסק)(?:\s*\/\s*(?:ע\.?\s?מ\.?|ח\.?\s?פ\.?|ע"מ|ח"פ))?\s*(?:מס'?|מספר)?\s*:?\s*(\d[\d\s-]{6,12}\d)/gi;
-  if (kind !== 'income') { let mm; while ((mm = idRe.exec(t))) { const n = mm[1].trim(); const id = mm[2].replace(/\D/g, ''); if (id.length >= 8 && id.length <= 9 && !owners.some(o => lc(n).includes(o))) { taxId = normTaxId(id); break; } } }
-  const vague = !inv.supplier || /^(לא ידוע|greeninvoice|morning|gmail)$/i.test(inv.supplier) || /@/.test(inv.supplier);
-  if (vague) {
-    const re = /([א-תA-Za-z"'״.& -]{2,40}?)\s*(?:בע"מ|בע״מ|Ltd)?\s*[-,|]?\s*(?:ח\.?\s?פ\.?|ע\.?\s?מ\.?|ח"פ|ע"מ|עוסק מורשה|מס' עוסק)\s*:?\s*\d{8,9}/g;
-    let m; while ((m = re.exec(t))) { const n = m[1].trim().replace(/^[-,|:\s]+/, ''); if (n.length >= 2 && !owners.some(o => lc(n).includes(o))) { supplier = n.slice(0, 60); break; } }
+  if (kind !== 'income') {
+    const f = found.find(f => !mine.has(f.id) && !f.customer && !owners.some(o => lc(f.name).includes(o)) && !PLATFORM_RE.test(f.name));
+    if (f) { taxId = f.id; if (f.name.length >= 2 && !/^(ח|ע)$/.test(f.name)) supplier = f.name.slice(0, 60); }
   }
+  const vague = isVagueSupplier(inv.supplier, owners);
+  if (!vague) supplier = '';
   return { topic, kind, supplier, taxId };
 }
 // One form for a company number: digits only, 9 long (51-234567-8 = 512345678)
@@ -178,6 +191,8 @@ export const normTaxId = s => { const d = String(s || '').replace(/\D/g, ''); re
 // Suppliers with the same company number become one: the same name and number on all their files.
 // Files with no number read get it from another file of the same supplier name.
 export function mergeByTaxId(list, rules = {}) {
+  const mine = new Set(ownerIdsOf(rules));
+  list = list.map(x => (mine.has(x.taxId) ? { ...x, taxId: '' } : x));
   const idOfName = {}, names = {};
   for (const x of list) {
     const id = normTaxId(x.taxId); if (!id) continue;
@@ -199,9 +214,21 @@ export function mergeByTaxId(list, rules = {}) {
   }
   return { changes, groups: Object.keys(names).length, idOfName };
 }
+// Invoicing services (their name, address or number is on documents of many businesses): never a supplier
+export const PLATFORM_RE = /morning|חשבונית ירוקה|greeninvoice|green invoice|icount|אייקאונט|ezcount|איזיקאונט|invoice4u|ריווחית|rivhit|sumit|סאמיט|privaterelay|noreply|no-reply/i;
+// A supplier "name" that says nothing about who the business is
+export const isVagueSupplier = (s, owners = []) => !s || /^(לא ידוע|gmail)$/i.test(s) || /@/.test(s) || PLATFORM_RE.test(s) || owners.some(o => o && lc(s).includes(lc(o)));
+// The owner's own business number: the one on most documents, from many different senders (their invoices show it as the customer's).
+export function guessOwnerTaxId(list) {
+  const by = {};
+  for (const x of list) if (x.taxId) { const b = by[x.taxId] = by[x.taxId] || { n: 0, who: new Set() }; b.n++; b.who.add(x.sender || x.supplier || x.fileName); }
+  const top = Object.entries(by).sort((a, b) => b[1].n - a[1].n)[0];
+  return top && top[1].n >= 5 && top[1].n >= list.length * 0.25 && top[1].who.size >= 2 ? { id: top[0], n: top[1].n } : null;
+}
 // Keys of the supplier list: by ח.פ when known, otherwise by name
 export const normName = s => lc(s).replace(/בע"מ|בע״מ|ltd\.?|inc\.?|["'״׳.,]/g, '').replace(/\s+/g, ' ').trim();
 export const ruleKeys = x => [x.taxId && `id:${x.taxId}`, x.supplier && `name:${normName(x.supplier)}`].filter(Boolean);
+export const ownerIdsOf = rules => Object.keys(rules || {}).filter(k => k.startsWith('owner:')).map(k => k.slice(6));
 export const ruleFor = (x, rules) => { for (const k of ruleKeys(x)) if (rules?.[k]) return rules[k]; return null; };
 export const invTopicOf = x => x.topic || (INV_TOPICS.find(t => t[3] && t[3].test(`${x.supplier || ''} ${x.subject || ''} ${x.fileName || ''}`)) || INV_TOPICS.at(-1))[0];
 export const invTopic = k => INV_TOPICS.find(t => t[0] === k) || INV_TOPICS.at(-1);
@@ -242,6 +269,8 @@ export function supplierByLogo(logos, list, selfId) {
 // A logo seen next to two different company numbers is a shared badge (חשבונית ירוקה, a card company), not a business: ignored.
 // The business's name: one set by hand, then the supplier list, then a name that came with a company number, then the most common.
 export function mergeByLogo(list, rules = {}) {
+  const mine = new Set(ownerIdsOf(rules));
+  list = list.map(x => (mine.has(x.taxId) ? { ...x, taxId: '' } : x));
   const withLogo = list.filter(x => x.logos?.length);
   // 1. near-identical fingerprints are one logo
   const hashes = [...new Set(withLogo.flatMap(x => x.logos))], hp = hashes.map((_, i) => i);

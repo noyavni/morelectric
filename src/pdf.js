@@ -83,9 +83,13 @@ async function logoPrints(page) {
   const { OPS } = await pdfjs();
   const ops = await page.getOperatorList(), seen = new Set(), out = [];
   for (let i = 0; i < ops.fnArray.length && out.length < 4; i++) {
-    if (ops.fnArray[i] !== OPS.paintImageXObject) continue;
-    const name = ops.argsArray[i][0]; if (seen.has(name)) continue; seen.add(name);
-    const img = await imageOf(page, name);
+    const fn = ops.fnArray[i];
+    let img;
+    if (fn === OPS.paintImageXObject || fn === OPS.paintImageXObjectRepeat) {
+      const name = ops.argsArray[i][0]; if (seen.has(name)) continue; seen.add(name);
+      img = await imageOf(page, name);
+    } else if (fn === OPS.paintInlineImageXObject) img = ops.argsArray[i][0];
+    else continue;
     if (!img || img.width < 24 || img.height < 12 || img.width * img.height > 4e6) continue; // icons too small, full-page scans too big
     const r = img.width / img.height; if (r > 12 || r < 1 / 6) continue; // lines and strips
     const gray = grayGrid(img), h = gray && dHash(gray);
