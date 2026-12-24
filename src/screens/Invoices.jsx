@@ -26,6 +26,7 @@ export default function Invoices({ profile }) {
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState('');
   const [howTo, setHowTo] = useState(false);
+  const [q, setQ] = useState('');                // search across all invoices
   const [by, setBy] = useState('sender');        // sender (a folder per business, the default) | month | topic
   const [openGroup, setOpenGroup] = useState(null);
   const [wa, setWa] = useState(''); // WhatsApp link after the ZIP was downloaded
@@ -157,6 +158,29 @@ export default function Invoices({ profile }) {
           <button role="tab" aria-selected={kind === 'income'} className={kind === 'income' ? 'on' : ''} onClick={() => { setKind('income'); setOpen(null); setOpenGroup(null); }}>הכנסות <span className="muted">({nIncome})</span></button>
           {(nOther > 0 || kind === 'other') && <button role="tab" aria-selected={kind === 'other'} className={kind === 'other' ? 'on' : ''} onClick={() => { setKind('other'); setOpen(null); setOpenGroup(null); }}>לא חשבוניות <span className="muted">({nOther})</span></button>}
         </div>}
+        {raw.length > 0 && <div className="search" role="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+          <input id="inv-q" type="search" placeholder="חיפוש: עסק, סכום, תאריך, ח.פ, נושא…" value={q} onChange={e => setQ(e.target.value)} aria-label="חיפוש בחשבוניות" />
+          {q && <button className="ghost" onClick={() => setQ('')} aria-label="ניקוי החיפוש">✕</button>}
+        </div>}
+        {q.trim() ? (() => {
+          const hits = searchInvoices(raw, q, rules);
+          const total = hits.reduce((t, x) => t + (invKindOf(x) === 'expense' ? x.amount || 0 : 0), 0);
+          return <section className="month search-res">
+            <p className="muted small" style={{ margin: '8px 0' }} aria-live="polite">{hits.length ? `${hits.length === 1 ? 'נמצאה חשבונית אחת' : `נמצאו ${hits.length} חשבוניות`}${total ? ` · הוצאות ${money(total)}` : ''}` : 'לא נמצא. אפשר לחפש לפי שם העסק, סכום (למשל 350), תאריך (למשל 03.2026), ח.פ או נושא.'}</p>
+            {hits.length > 0 && <ul className="inv-list">
+              {hits.slice(0, 200).map(x => (
+                <li key={x.id}>
+                  <button className="ghost inv-main" onClick={() => show(x)}>
+                    <b>{ruleFor(x, rules)?.name || x.supplier || x.fileName}</b>
+                    <span className="muted small">{shortDate(x.date)}{x.amount != null ? ` · ${money(x.amount)}` : ''} · {invTopic(invTopicOf(x))[1]}{invKindOf(x) === 'income' ? ' · הכנסה' : invKindOf(x) === 'other' ? ' · לא חשבונית' : ''}{x.usage ? ` · ${usageText(x.usage)}` : ''}{x.subject ? ` · ${x.subject}` : ''}</span>
+                  </button>
+                  <button className="ghost" onClick={() => setEdit(x)} aria-label={`עריכת ${x.supplier || x.fileName}`}>✎</button>
+                </li>
+              ))}
+            </ul>}
+          </section>;
+        })() : <>
         {kind === 'other' && <div className="kind-note">
           <p className="muted small">הצעות מחיר, תעודות משלוח, הזמנות וחשבונות עסקה. הם לא חשבוניות, ולכן לא נספרים בהכנסות ובהוצאות ולא נשלחים לרואה החשבון.</p>
           {list.length > 0 && <DeleteBtn items={list} label="לא חשבוניות" group onDone={load} />}
@@ -260,6 +284,7 @@ export default function Invoices({ profile }) {
             </section>
           );
         })}
+        </>}
       </main>
       <Sheet open={!!view} onClose={closeView} label="חשבונית">
         {view && <>
@@ -660,4 +685,18 @@ function Recurring({ list }) {
       </ul>}
     </div>
   );
+}
+
+// every word must appear in the invoice: name, subject, file, ח.פ, topic, kind, amount or date (25.03, 03.2026, 2026-03)
+export function searchInvoices(list, q, rules = {}) {
+  const words = q.trim().toLowerCase().replace(/[₪,]/g, ' ').split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return list.filter(x => {
+    const [y, m, d] = (x.date || '').split('-');
+    const amt = x.amount != null ? [String(x.amount), String(Math.round(x.amount)), x.amount.toFixed(2)] : [];
+    const hay = [ruleFor(x, rules)?.name, x.supplier, x.subject, x.fileName, x.from, x.taxId, invTopic(invTopicOf(x))[1],
+      { income: 'הכנסה הכנסות', other: 'לא חשבונית הצעת מחיר' }[invKindOf(x)] || 'הוצאה הוצאות', x.date, `${d}.${m}`, `${d}.${m}.${y}`, `${d}/${m}/${y}`, `${m}.${y}`, `${m}/${y}`, MONTHS[+m - 1], x.usage ? usageText(x.usage) : '', x.usage?.kwh, x.usage?.m3, ...amt]
+      .filter(Boolean).join(' ').toLowerCase();
+    return words.every(w => hay.includes(w));
+  }).sort((a, b) => b.date.localeCompare(a.date));
 }
