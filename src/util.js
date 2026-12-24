@@ -237,3 +237,42 @@ export function supplierByLogo(logos, list, selfId) {
   const byName = new Map(); for (const v of found.values()) byName.set(v.taxId || normName(v.supplier), v);
   return byName.size === 1 ? [...byName.values()][0] : null;
 }
+
+// Files of one business sent by different people (different addresses and names): joined by the business's logo.
+// A logo seen next to two different company numbers is a shared badge (חשבונית ירוקה, a card company), not a business: ignored.
+// The business's name: one set by hand, then the supplier list, then a name that came with a company number, then the most common.
+export function mergeByLogo(list, rules = {}) {
+  const withLogo = list.filter(x => x.logos?.length);
+  // 1. near-identical fingerprints are one logo
+  const hashes = [...new Set(withLogo.flatMap(x => x.logos))], hp = hashes.map((_, i) => i);
+  const hf = i => (hp[i] === i ? i : (hp[i] = hf(hp[i])));
+  for (let i = 0; i < hashes.length; i++) for (let j = i + 1; j < hashes.length; j++) if (hashDistance(hashes[i], hashes[j]) <= LOGO_NEAR) hp[hf(i)] = hf(j);
+  const logoOf = h => hf(hashes.indexOf(h));
+  // 2. shared badges
+  const ids = {};
+  for (const x of withLogo) if (x.taxId) for (const h of x.logos) (ids[logoOf(h)] = ids[logoOf(h)] || new Set()).add(x.taxId);
+  const generic = new Set(Object.entries(ids).filter(([, s]) => s.size > 1).map(([k]) => +k));
+  // 3. files that share a real logo are one business
+  const fp = new Map(withLogo.map(x => [x.id, x.id])), ff = a => (fp.get(a) === a ? a : (fp.set(a, ff(fp.get(a))), fp.get(a)));
+  const owner = {};
+  for (const x of withLogo) for (const h of x.logos) { const l = logoOf(h); if (generic.has(l)) continue; if (owner[l]) fp.set(ff(x.id), ff(owner[l])); else owner[l] = x.id; }
+  const clusters = new Map();
+  for (const x of withLogo) { const r = ff(x.id); clusters.set(r, [...(clusters.get(r) || []), x]); }
+  const changes = []; let merged = 0;
+  for (const items of clusters.values()) {
+    const names = new Set(items.map(x => normName(x.supplier)).filter(Boolean)), taxIds = new Set(items.map(x => x.taxId).filter(Boolean));
+    if (taxIds.size > 1 || (names.size < 2 && !(taxIds.size === 1 && items.some(x => !x.taxId)))) continue;
+    const id = [...taxIds][0] || '';
+    const score = {};
+    for (const x of items) if (x.supplier && !/@/.test(x.supplier)) score[x.supplier] = (score[x.supplier] || 0) + 1 + (x.manual ? 100 : 0) + (x.taxId ? 10 : 0) + (/[א-ת]/.test(x.supplier) ? 0.1 : 0);
+    const name = (id && rules[`id:${id}`]?.name) || Object.entries(score).sort((a, b) => b[1] - a[1])[0]?.[0] || items[0].supplier;
+    if (!name) continue;
+    merged++;
+    for (const x of items) {
+      if (x.manual) continue;
+      const ch = {}; if (x.supplier !== name) ch.supplier = name; if (id && x.taxId !== id) ch.taxId = id;
+      if (Object.keys(ch).length) changes.push({ id: x.id, ...ch });
+    }
+  }
+  return { changes, merged, generic: generic.size };
+}

@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
-import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, normName, supplierByLogo } from '../util.js';
+import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo } from '../util.js';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -494,9 +494,12 @@ function SmartSort({ list, profile, rules, onDone }) {
       } catch { failed++; }
     }
     // then: one supplier per company number
-    const fresh = await store.listInvoices();
-    const { changes } = mergeByTaxId(fresh, rules);
-    for (const c of changes) await store.saveInvoice(c).catch(() => {});
+    let fresh = await store.listInvoices();
+    for (const c of mergeByTaxId(fresh, rules).changes) await store.saveInvoice(c).catch(() => {});
+    fresh = await store.listInvoices();
+    for (const c of mergeByLogo(fresh, rules).changes) await store.saveInvoice(c).catch(() => {});
+    fresh = await store.listInvoices();
+    for (const c of mergeByTaxId(fresh, rules).changes) await store.saveInvoice(c).catch(() => {});
     setProg(null); onDone();
     toast(`נקראו ${todo.length - failed} קבצים · ${changed} עודכנו${moved ? ` · ${moved} עברו בין הכנסות להוצאות` : ''}${byLogo ? ` · ${byLogo} זוהו לפי הלוגו` : ''}${failed ? ` · ${failed} לא נקראו` : ''}`);
   };
@@ -539,20 +542,26 @@ function DeleteBtn({ items, label, group, onDone }) {
   );
 }
 
-// All files with the same ח.פ under one supplier name (and the number added to files of that name that lack it).
+// One business = one folder: same ח.פ (any format), or the same logo even when different people sent the files.
 function MergeIds({ list, rules, onDone }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const run = async () => {
-    const { changes, groups } = mergeByTaxId(list, rules);
-    if (!groups) { toast('עוד לא נמצאו מספרי ח.פ. מריצים קודם את המיון החכם.'); return; }
-    if (!changes.length) { toast(`הכול כבר מאוחד: ${groups} ספקים לפי ח.פ`); return; }
     setBusy(true);
-    try { for (const c of changes) await store.saveInvoice(c); toast(`אוחד: ${changes.length} קבצים עודכנו · ${groups} ספקים לפי ח.פ`); onDone(); }
-    catch (e) { toast(e.message || 'האיחוד נכשל'); }
+    try {
+      let all = list, n = 0;
+      const apply = async changes => { for (const c of changes) { await store.saveInvoice(c); n++; } all = await store.listInvoices(); };
+      const byId = mergeByTaxId(all, rules); await apply(byId.changes);
+      const byLogo = mergeByLogo(all, rules); await apply(byLogo.changes);
+      await apply(mergeByTaxId(all, rules).changes);
+      const noLogos = !list.some(x => x.logos?.length);
+      toast(n ? `אוחד: ${n} קבצים עברו לתיקייה של העסק שלהם${byLogo.merged ? ` · ${byLogo.merged} עסקים זוהו לפי לוגו` : ''}`
+        : noLogos ? 'עוד אין לוגואים שמורים. מריצים קודם את המיון החכם, שקורא אותם מהקבצים.' : 'הכול כבר מאוחד');
+      onDone();
+    } catch (e) { toast(e.message || 'האיחוד נכשל'); }
     setBusy(false);
   };
-  return <button className="small" disabled={busy} onClick={run}>{busy ? 'מאחד…' : '🔗 איחוד ספקים לפי ח.פ'}</button>;
+  return <button className="small" disabled={busy} onClick={run}>{busy ? 'מאחד…' : '🔗 איחוד עסקים לפי ח.פ ולוגו'}</button>;
 }
 
 // The folder's name: the business name (from the supplier list when set), never an email address
