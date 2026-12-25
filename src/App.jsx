@@ -22,6 +22,8 @@ function useRoute() {
 export default function App() {
   const route = useRoute();
   const arg = decodeURIComponent(route[1] || '');
+  const own = !['book', 'quote', 'transfer'].includes(route[0]);
+  useEffect(() => { if (!own) window.splash?.(100); }, [own]);  // client pages show their own loading
   return <ToastProvider>{route[0] === 'book' ? <Booking slug={arg} /> : route[0] === 'quote' ? <Quote token={arg} /> : route[0] === 'transfer' ? <Transfer token={arg} /> : <Owner page={route[0]} />}</ToastProvider>;
 }
 
@@ -37,7 +39,7 @@ function Owner({ page }) {
     if (!user) return;
     store.getProfile().then(setProfile).catch(e => setError(e.message));
   }, [user]);
-  const reload = useCallback(() => Promise.all([store.listJobs(), store.listClients()]).then(([j, c]) => { setJobs(j); setClients(c); }).catch(e => setError(e.message)), []);
+  const reload = useCallback(() => Promise.all([store.listJobs(), store.listClients()]).then(([j, c]) => { setJobs(j); setClients(c); }).catch(e => setError(e.message)).finally(() => window.splash?.(100)), []);
   useEffect(() => { if (!user || !profile) return; reload(); return store.watchJobs(reload); }, [user, profile, reload]);
   // while the app is open and in view, the owner counts as having seen new requests
   useEffect(() => {
@@ -47,7 +49,10 @@ function Owner({ page }) {
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', seen); };
   }, [user, profile]);
 
-  if (user === undefined || (user && profile === undefined)) return <div className="center muted">טוען…</div>;
+  // the loading screen in index.html covers this wait: signed in (40→65%), profile (65→85%), the day's jobs (100%)
+  useEffect(() => { if (user !== undefined) window.splash?.(user ? 65 : 100); }, [user]);
+  useEffect(() => { if (profile !== undefined) window.splash?.(profile ? 85 : 100); }, [profile]);
+  if (user === undefined || (user && profile === undefined)) return null;
   if (!user) return <Login />;
   if (!profile) return <Settings onboarding profile={null} onSaved={setProfile} />;
 

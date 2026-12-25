@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#2e3440">
+<meta name="theme-color" content="#13161b">
 <meta name="apple-mobile-web-app-title" content="MOR">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="./manifest.webmanifest">
@@ -14,8 +14,36 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <title>יומן</title>
+<style>
+/* loading screen: the logo and a line that fills in the middle of the screen; shown before the app's code arrives */
+#splash{position:fixed;inset:0;z-index:100;display:grid;place-content:center;justify-items:center;gap:26px;background:#f1f2f4;transition:opacity .35s ease,visibility .35s}
+#splash.out{opacity:0;visibility:hidden}
+#splash svg{width:84px;height:84px;border-radius:20px;box-shadow:0 10px 30px -12px rgba(16,20,28,.35)}
+#splash .track{width:min(220px,56vw);height:4px;border-radius:4px;background:rgba(23,26,31,.1);overflow:hidden}
+#splash .fill{height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,#e0955a,#b0612a);transition:width .6s cubic-bezier(.2,.7,.2,1)}
+@media(prefers-color-scheme:dark){#splash{background:#0e1014}#splash .track{background:rgba(255,255,255,.12)}}
+@media(prefers-reduced-motion:reduce){#splash,#splash .fill{transition:none}}
+</style>
 </head>
 <body>
+<div id="splash" role="progressbar" aria-label="טוען" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+  <svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#FFFFFF"/><rect x="9" y="9" width="82" height="82" rx="17" fill="none" stroke="#2E3440" stroke-width="1.2"/><path d="M39 60 L39 37 L50 53 L61 37 L61 60" fill="none" stroke="#2E3440" stroke-width="1.6"/><circle cx="50" cy="71" r="5.5" fill="#D4874A" opacity="0.3"/><circle cx="50" cy="71" r="3" fill="#D4874A"/></svg>
+  <div class="track"><div class="fill"></div></div>
+</div>
+<script>
+// splash(p): moves the line to p percent; while waiting it creeps on slowly; splash(100) fills it and fades out
+(function () {
+  var el = document.getElementById('splash'), fill = el.querySelector('.fill'), at = 0, done = false;
+  function set(p) { at = Math.max(at, Math.min(100, p)); fill.style.width = at + '%'; el.setAttribute('aria-valuenow', Math.round(at)); }
+  var creep = setInterval(function () { if (at < 90) set(at + (90 - at) * 0.06); }, 250);
+  window.splash = function (p) {
+    if (done) return; set(p);
+    if (p >= 100) { done = true; clearInterval(creep); setTimeout(function () { el.classList.add('out'); setTimeout(function () { el.remove(); }, 400); }, 380); }
+  };
+  setTimeout(function () { set(12); }, 30);
+  setTimeout(function () { window.splash(100); }, 15000);  // never stay stuck
+})();
+</script>
 <div id="root"></div>
 <script type="module" src="/src/main.jsx"></script>
 </body>

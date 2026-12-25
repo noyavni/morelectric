@@ -15,4 +15,5 @@ if (framed) {
 // the service worker shows push notifications (outside the demo preview)
 if ('serviceWorker' in navigator && !framed) navigator.serviceWorker.register('./sw.js').catch(() => {});
 
+window.splash?.(40);  // the app's code has arrived
 createRoot(document.getElementById('root')).render(<App />);
