@@ -89,8 +89,8 @@ export function parseItemRow(row, titles = []) {
   const rest = words.filter(w => !used.has(w.i) && w !== sku && !JUNK.test(w.s) && !UNIT.test(w.s) && isNaN(w.v)), rtl = rest.some(w => HEB.test(w.s));
   const desc = []; if (rtl) { let run = []; for (const w of [...rest].reverse()) { if (HEB.test(w.s)) { desc.push(...run.reverse(), w.s); run = []; } else run.push(w.s); } desc.push(...run.reverse()); } else desc.push(...rest.map(w => w.s));
   if (!sku && !desc.length) return null;
-  const box = w => [w.x0, w.x1];
-  return { sku: sku?.s || '', desc: desc.join(' ').slice(0, 120), qty: q.v, unit: list.v, disc, total: t.v, uom: unit, sure, at: { y: row.y, h: row.h, q: box(q), u: box(list), t: box(t) } };
+  const r4 = n => Math.round(n * 1e4) / 1e4, box = w => [r4(w.x0), r4(w.x1)];
+  return { sku: sku?.s || '', desc: desc.join(' ').slice(0, 120), qty: q.v, unit: list.v, disc, total: t.v, uom: unit, sure, at: { y: r4(row.y), h: r4(row.h), q: box(q), u: box(list), t: box(t) } };
 }
 
 export function parseTable(pages) {

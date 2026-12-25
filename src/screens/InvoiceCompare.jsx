@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import * as store from '../store.js';
 import { Sheet, useToast } from '../components.jsx';
-import { money, invKindOf } from '../util.js';
+import { money, invKindOf, invTopicOf } from '../util.js';
 import { searchInvoices, folderNamesOf } from './Invoices.jsx';
 
 // Comparing item prices between the owner's own invoices, by catalogue number (מק"ט).
@@ -33,6 +33,9 @@ const FAR = 1.6;  // the same item at such a different price is more likely a di
 // An item whose prices can't be trusted (`check` says why) is shown apart and never counted, until the owner confirms it.
 const codeOf = r => { const k = store.skuKey(r.sku); return k.length >= 3 ? k : ''; };
 // the same document saved twice would be compared with itself
+// for searching by name: ממ"ט = ממט, 3X2.5 = 3x2.5, NYY-325 = nyy325
+const flat = s => String(s || '').toLowerCase().replace(/[×*]/g, 'x').replace(/["'״׳”“’`\-]/g, '');
+const wordsIn = q => flat(q).split(/\s+/).filter(Boolean);
 export function copiesOf(invoices, data) {
   const seen = new Set(), out = new Set();
   for (const x of invoices) { const d = data[x.id]; if (!d?.rows?.length) continue; const k = x.date + JSON.stringify(d.rows.map(r => [r.sku, r.qty, r.total])); if (seen.has(k)) out.add(x.id); else seen.add(k); }
@@ -63,13 +66,14 @@ export function matchItems(invoices, data) {
     (d?.rows || []).forEach((r, n) => {
       const net = exVat(netOf(r), d.basis), k = codeOf(r);
       if (!(net > 0) || !k) return;
-      const g = groups.get(k) || { key: k, sku: r.sku, desc: '', by: new Map() };
+      const g = groups.get(k) || { key: k, sku: r.sku, desc: '', names: new Set(), by: new Map() };
+      g.names.add(r.desc);
       if (r.desc.length > g.desc.length) g.desc = r.desc;
       const o = g.by.get(inv.id) || { inv, qty: 0, sum: 0, lists: 0, rows: [] }, q = r.qty || 1;  // twice on one invoice: the average price
       o.qty += q; o.sum += net * q; o.lists += exVat(Math.max(r.unit, netOf(r)), d.basis) * q; o.rows.push({ ...r, n }); g.by.set(inv.id, o); groups.set(k, g);
     });
   }
-  return [...groups.values()].map(({ by, ...g }) => {
+  return [...groups.values()].map(({ by, names, ...g }) => {
     const offers = [...by.values()].map(o => ({ inv: o.inv, qty: o.qty, price: o.sum / o.qty, list: o.lists / o.qty, off: discOf(o.rows), rows: o.rows, uom: uomOf(o.rows[0].uom) })).sort((a, b) => b.inv.date.localeCompare(a.inv.date));
     const ps = offers.map(o => o.price), min = Math.min(...ps), max = Math.max(...ps);
     // the change over time is between the average prices of the first and the last month
@@ -78,7 +82,7 @@ export function matchItems(invoices, data) {
     const all = offers.flatMap(o => o.rows), units = new Set(offers.map(o => o.uom).filter(Boolean));
     const check = offers.length < 2 || all.every(r => r.ok) ? '' : all.some(r => !r.sure && !r.ok) ? 'לא ברור מה הכמות ומה המחיר באחת החשבוניות'
       : units.size > 1 ? `יחידות שונות: ${[...units].join(' / ')}` : max / min > FAR ? 'הפרש חריג במחיר. אולי יחידת מידה או אריזה שונה' : '';
-    return { ...g, offers, disc: discounts(offers), min, max, from, to, check, extra: check ? 0 : offers.reduce((t, o) => t + (o.price - min) * o.qty, 0), change: (from === to ? ps[0] / ps[ps.length - 1] : avg(to) / avg(from)) - 1 };
+    return { ...g, words: flat(`${[...names].join(' ')} ${g.sku}`), offers, disc: discounts(offers), min, max, from, to, check, extra: check ? 0 : offers.reduce((t, o) => t + (o.price - min) * o.qty, 0), change: (from === to ? ps[0] / ps[ps.length - 1] : avg(to) / avg(from)) - 1 };
   }).sort((a, b) => b.extra - a.extra || b.offers.length - a.offers.length || a.desc.localeCompare(b.desc, 'he'));
 }
 
@@ -107,10 +111,10 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
   useEffect(() => { localStorage.setItem('mor-cmp-ids', JSON.stringify(ids)); }, [ids]);
 
   const put = (id, d) => setData(m => ({ ...m, [id]: d }));
-  const keep = (id, rows, basis) => { put(id, { rows, basis }); localStorage.setItem(`mor-cmp2-${id}`, JSON.stringify({ rows, basis })); };
+  const keep = (id, rows, basis) => { put(id, { rows, basis }); try { localStorage.setItem(`mor-cmp2-${id}`, JSON.stringify({ rows, basis })); } catch { /* the device's storage is full: kept until the app closes */ } };
   const read = async (inv, again) => {
     const s = !again && saved(`mor-cmp2-${inv.id}`);
-    if (s?.rows?.length) { put(inv.id, { rows: s.rows, basis: s.basis || 'excl' }); return; }
+    if (s?.rows) { put(inv.id, { rows: s.rows, basis: s.basis || 'excl' }); return; }
     put(inv.id, { busy: true });
     try {
       const { readInvoiceLines } = await import('../pdf.js');
@@ -118,7 +122,7 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
       // item prices that add up to the invoice's total include VAT
       const sum = rows.reduce((t, x) => t + x.total, 0);
       const basis = inv.amount && Math.abs(sum - inv.amount) / inv.amount < 0.02 ? 'incl' : 'excl';
-      if (rows.length) keep(inv.id, rows, basis); else put(inv.id, { rows: [], basis });
+      keep(inv.id, rows, basis);
     } catch (e) { put(inv.id, { err: e.message || 'הקריאה נכשלה' }); }
   };
   // read every chosen invoice that wasn't read yet, one after the other
@@ -139,13 +143,20 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
   const both = items.filter(i => i.offers.length > 1 && !i.check), doubt = items.filter(i => i.check), disc = both.filter(i => i.disc.changed), diff = both.filter(i => i.max - i.min > MIN_DIFF);
   const ups = both.filter(i => i.change >= SAME), downs = both.filter(i => i.change <= -SAME);
   const extra = diff.reduce((t, i) => t + i.extra, 0);
-  const k = store.skuKey(q), base = show === 'check' ? doubt : show === 'disc' ? disc : show === 'up' ? ups : show === 'down' ? downs : show === 'all' ? items : both;
-  const shown = q.trim() ? base.filter(i => i.desc.toLowerCase().includes(q.trim().toLowerCase()) || (k && i.key.includes(k))) : base;
+  const base = show === 'check' ? doubt : show === 'disc' ? disc : show === 'up' ? ups : show === 'down' ? downs : show === 'all' ? items : both;
+  const shown = base;
   const oneName = new Set(chosen.map(nameOf)).size < 2;
   const wait = todo.length + (reading ? 1 : 0);
 
   return (
     <section className="cmp">
+      <div className="search cmp-find">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+        <input id="cmp-item-q" type="search" placeholder={'חיפוש פריט לפי שם או מק"ט'} value={q} onChange={e => setQ(e.target.value)} aria-label="חיפוש פריט בכל החשבוניות" />
+        {q && <button className="ghost" onClick={() => setQ('')} aria-label="ניקוי החיפוש">✕</button>}
+      </div>
+      {q.trim() && <FindItem q={q} list={list} nameOf={nameOf} chosen={ids} data={data} read={read} open={setItem} />}
+      <div hidden={!!q.trim()}>
       {!picking && <>
         <div className="cmp-top"><span className="lbl">{chosen.length} חשבוניות בהשוואה</span>
           <span><button className="small" onClick={() => setPicking(true)}>הוספת חשבוניות</button> {chosen.length > 0 && <button className="ghost small" onClick={() => { setIds([]); setPicking(true); }}>ניקוי</button>}</span></div>
@@ -169,11 +180,7 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
           {[['both', `משותפים (${both.length})`], ['up', `▲ התייקרו (${ups.length})`], ['down', `▼ הוזלו (${downs.length})`], ...(disc.length ? [['disc', `⚠ ההנחה השתנתה (${disc.length})`]] : []), ...(doubt.length ? [['check', `לבדיקה (${doubt.length})`]] : []), ['all', `כל הפריטים (${items.length})`]].map(([v, t]) =>
             <button key={v} role="radio" aria-checked={show === v} className={show === v ? 'on' : ''} onClick={() => setShow(v)}>{t}</button>)}
         </div>
-        <div className="search cmp-find">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-          <input id="cmp-item-q" type="search" placeholder={'חיפוש פריט: מק"ט או שם'} value={q} onChange={e => setQ(e.target.value)} aria-label="חיפוש פריט" />
-        </div>
-        {!wait && !shown.length && <p className="muted">{q.trim() ? 'לא נמצא פריט כזה.' : show === 'up' && both.length ? 'אף פריט לא התייקר.' : show === 'down' && both.length ? 'אף פריט לא הוזל.' : 'אין פריטים עם אותו מק"ט ביותר מחשבונית אחת. אפשר לבדוק ב"פריטים" של כל חשבונית שהמק"טים נקראו נכון.'}</p>}
+        {!wait && !shown.length && <p className="muted">{show === 'up' && both.length ? 'אף פריט לא התייקר.' : show === 'down' && both.length ? 'אף פריט לא הוזל.' : 'אין פריטים עם אותו מק"ט ביותר מחשבונית אחת. אפשר לבדוק ב"פריטים" של כל חשבונית שהמק"טים נקראו נכון.'}</p>}
         {doubt.length > 0 && show !== 'check' && <p className="cmp-doubt" role="status">{doubt.length === 1 ? 'פריט אחד לא נכנס להשוואה' : `${doubt.length} פריטים לא נכנסו להשוואה`} כי המחיר לא ודאי. <button className="linklike" onClick={() => setShow('check')}>לבדיקה</button></p>}
         <ol className="cmp-list">{shown.map(i => {
           const cmp = i.offers.length > 1 && !i.check;
@@ -195,11 +202,39 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
           </li>; })}</ol>
         <p className="muted small">ההשוואה היא לפי המחיר ליחידה אחרי הנחה, לפני מע"מ. החץ בכל שורה הוא מול הקנייה הקודמת. לחיצה על שורה פותחת את החשבונית ומסמנת בה את הפריט.</p>
       </>}
+      </div>
       <History item={item} hidden={!!view} list={list} nameOf={nameOf} data={data} read={read} open={inv => setView({ inv, key: item.key })} close={() => setItem(null)} />
       <Preview inv={view?.inv} name={view && nameOf(view.inv)} focus={view?.key ? (data[view.inv.id]?.rows || []).map((r, n) => ({ ...r, n })).filter(r => codeOf(r) === view.key) : null} basis={view && data[view.inv.id]?.basis}
         swap={n => swap(view.inv, n)} on={view && ids.includes(view.inv.id)} toggle={() => { toggle(view.inv); setView(null); }} close={() => setView(null)} />
     </section>
   );
+}
+
+// Finding an item by name (any order of words) or catalogue number in all the materials invoices, chosen or not.
+function FindItem({ q, list, nameOf, chosen, data, read, open }) {
+  const from = useMemo(() => list.filter(x => chosen.includes(x.id) || (invKindOf(x) === 'expense' && invTopicOf(x) === 'materials')), [list, chosen]);
+  const left = from.filter(x => !data[x.id] || data[x.id].busy).length;
+  useEffect(() => {
+    let off = false;
+    (async () => { for (const x of from) { if (off) return; if (!data[x.id]) await read(x); } })();
+    return () => { off = true; };
+  }, [from]); // eslint-disable-line
+  // each supplier's catalogue numbers are its own
+  const items = useMemo(() => {
+    const by = new Map(); from.forEach(x => by.set(nameOf(x), [...(by.get(nameOf(x)) || []), x]));
+    return [...by].flatMap(([name, xs]) => matchItems(xs, data).map(i => ({ ...i, name })));
+  }, [from, data, nameOf]);
+  const ws = wordsIn(q), hits = items.filter(i => ws.every(w => i.words.includes(w))).sort((a, b) => b.offers.length - a.offers.length || a.desc.localeCompare(b.desc, 'he'));
+  return <>
+    <p className="muted small" aria-live="polite">{hits.length === 1 ? 'נמצא פריט אחד' : `נמצאו ${hits.length} פריטים`}{left ? ` · קורא עוד ${left} חשבוניות…` : ''}</p>
+    {!hits.length && !left && <p className="muted">לא נמצא. אפשר לנסות מילה אחת מהשם, למשל "כבל", או חלק מהמק"ט.</p>}
+    <ul className="find-list">{hits.slice(0, 80).map(i => { const n = new Set(i.offers.map(o => monthOf(o.inv.date))).size, last = i.offers[0];
+      return <li key={`${i.name}|${i.key}`}><button className="ghost find-item" onClick={() => open(i)}>
+        <span><b>{i.desc || 'פריט'}</b><small className="muted">מק"ט <span dir="ltr">{i.sku}</span> · {i.name}</small><small className="muted">{n === 1 ? 'חודש אחד' : `${n} חודשים`} · לאחרונה {heMonth(monthOf(last.inv.date))}</small></span>
+        <span className="find-price">{i.check ? <small>לבדיקה</small> : <><b>{money(r2(last.price))}</b>{n > 1 && <Change v={i.change} />}{i.disc.changed && <small className="find-disc">⚠ הנחה</small>}</>}</span>
+      </button></li>; })}</ul>
+    {hits.length > 80 && <p className="muted small">מוצגים 80 הראשונים. עוד מילה תצמצם את הרשימה.</p>}
+  </>;
 }
 
 // One item over time: every month it was bought in, with its price, from all of the supplier's invoices in the system
