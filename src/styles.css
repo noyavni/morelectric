@@ -461,3 +461,4 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .cmp-trace{font-size:12px;margin:2px 0 6px}.cmp-trace summary{cursor:pointer;color:var(--mute);min-height:32px;display:flex;align-items:center}
 .cmp-trace ol{margin:4px 0;padding-inline-start:18px;text-align:left;word-break:break-all}.cmp-trace li{margin:2px 0}
 .cmp-link{display:grid;gap:6px;padding:8px 0;border-bottom:1px dashed var(--line)}.cmp-link .btn{justify-self:start}.cmp-link form{display:grid;gap:4px}.cmp-link label{margin:0}
+.cmp-sub{font-style:normal;font-size:.75rem;margin-inline-start:6px;padding:1px 6px;border-radius:8px;border:1px solid var(--line)}

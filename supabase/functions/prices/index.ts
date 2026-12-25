@@ -5,6 +5,7 @@
 // whether it includes VAT. Anything uncertain is left out (no "call for price", no "from", no guessing about VAT).
 // Nothing is saved here: the app shows the results and saves them under the owner's account.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { fits, modelsOf } from './match.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -188,6 +189,49 @@ async function searchStore(d: { store: string; domain: string }, sku: string, de
   return { ...d, why: blocked ? 'החנות לא מאפשרת חיפוש אוטומטי: מחפשים בעצמכם ומדביקים קישור למוצר' : 'לא זמין לבדיקה (לא הצלחתי לחפש באתר)' };
 }
 
+// Finding the item's page through an outside search engine (Tavily, free monthly quota; key in the TAVILY_API_KEY secret):
+// by catalogue number, then by model, then by name. The store's own search is not used; only the product page is opened,
+// and only if the store's rules allow it. The search engine gets the item's number and description, nothing else.
+type Found = Hit & { match: 'exact' | 'similar' };
+async function webFind(d: { store: string; domain: string }, codes: string[], desc: string): Promise<Found | Miss> {
+  const apiKey = Deno.env.get('TAVILY_API_KEY');
+  if (!apiKey) return { ...d, why: 'צריך להגדיר את מפתח החיפוש החינמי (TAVILY_API_KEY) ב-Supabase' };
+  const host = d.domain.replace(/^www\./, ''), name = desc.replace(/\s+/g, ' ').trim(), models = modelsOf(desc);
+  const queries = [...new Set([codes[codes.length > 1 ? 1 : 0], models[0] ? `${models[0]} ${name}` : '', name].filter(q => q && q.length >= 4))].slice(0, 3);
+  let similar: Found | null = null, priceless = false;
+  const seen = new Set<string>();
+  for (const query of queries) {
+    let list: any[] = [];
+    try {
+      const r = await fetch('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({ query, search_depth: 'basic', max_results: 10, include_domains: [host] }), signal: AbortSignal.timeout(15000) });
+      note(`חיפוש: ${query}`, String(r.status));
+      if (r.status === 401 || r.status === 403) return { ...d, why: 'מפתח החיפוש לא תקין' };
+      if (r.status === 429 || r.status === 432 || r.status === 433) return similar || { ...d, why: 'נגמרה מכסת החיפוש החינמית, אפשר לנסות שוב מאוחר יותר' };
+      if (!r.ok) continue;
+      list = (await r.json())?.results || [];
+    } catch (e) { note(`חיפוש: ${query}`, String((e as Error)?.name || e).slice(0, 40)); continue; }
+    const cand = list.flatMap(x => {
+      let u: URL; try { u = new URL(x.url); } catch { return []; }
+      if (u.protocol !== 'https:' || u.hostname.replace(/^www\./, '') !== host) return [];
+      u.search = ''; u.hash = '';
+      if (seen.has(u.href)) return [];
+      seen.add(u.href);
+      const match = fits({ codes, desc }, { title: String(x.title || ''), text: String(x.content || '') });
+      return match ? [{ url: u.href, match }] : [];
+    }).sort((a, b) => Number(b.match === 'exact') - Number(a.match === 'exact'));
+    for (const c of cand.slice(0, 3)) {
+      if (c.match === 'similar' && similar) continue;
+      const h = await readProduct(c.url, codes[0] || 'X', d, 'web', true);
+      if (!h) { priceless = true; continue; }
+      const match = fits({ codes, desc }, { title: h.title }) || (c.match === 'exact' ? 'exact' : '');  // the page's own title decides
+      if (match === 'exact') return { ...h, match };
+      if (match === 'similar') similar = { ...h, match };
+    }
+  }
+  return similar || { ...d, why: priceless ? 'נמצא דף מתאים, אבל בלי מחיר עם מע"מ ברור' : 'לא נמצא מוצר זהה או תחליף מתאים' };
+}
+
 const okDomain = (s: string) => /^(?:[a-z0-9-]+\.)+[a-z]{2,}$/i.test(s) && !/^(localhost|.*\.local|.*\.internal)$/i.test(s) && !/^\d+\.\d+\.\d+\.\d+$/.test(s);
 
 Deno.serve(async req => {
@@ -211,6 +255,14 @@ Deno.serve(async req => {
     const blocked = trace.some(t => /robots/.test(t.s)), status = trace[0]?.s || '';
     return json({ error: blocked ? 'החנות לא מאפשרת לקרוא את הדף הזה אוטומטית'
       : /^200/.test(status) ? 'לא מצאתי בדף מחיר שכתוב לידו אם הוא כולל מע"מ' : `הדף לא נפתח (${status || 'אין תשובה'})`, trace }, 422);
+  }
+  if (body.action === 'find') {
+    const codes = (Array.isArray(body.codes) ? body.codes : []).map((c: unknown) => key(String(c)).slice(0, 40)).filter((c: string) => c.length >= 4).slice(0, 4);
+    const domain = String(body.domain || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''), desc = String(body.desc || '').slice(0, 120);
+    if (!okDomain(domain) || (!codes.length && desc.length < 4)) return json({ error: 'חסרים פרטים לחיפוש' }, 400);
+    trace = [];
+    const r = await webFind({ store: String(body.store || '').slice(0, 60), domain }, codes, desc);
+    return json('price' in r ? { found: r } : { missed: { ...r, trace } });
   }
   const sku = key(body.sku), desc = String(body.desc || '').slice(0, 120);
   const stores = (Array.isArray(body.stores) ? body.stores : []).slice(0, 8)

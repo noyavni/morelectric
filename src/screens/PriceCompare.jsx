@@ -10,6 +10,8 @@ export const VAT = 0.18;
 // The store to compare with: ארכה only (the owner's choice). More can be added in the store list.
 const STORES = [['ארכה', 'www.erco.co.il', 'https://www.erco.co.il/b2c/catalogsearch/result/?q={q}']];
 const DAY = 864e5;
+const SUB = 'תחליף: ';  // a similar product of another brand: shown, never counted as a saving
+const isSub = p => (p.title || '').startsWith(SUB);
 const ex = (price, vat) => (vat === 'incl' ? price / (1 + VAT) : price);   // before VAT
 const inc = (price, vat) => (vat === 'incl' ? price : price * (1 + VAT));  // including VAT
 const fmtDate = iso => { const d = new Date(iso); return `${d.getDate()}.${d.getMonth() + 1}.${String(d.getFullYear()).slice(2)}`; };
@@ -82,7 +84,7 @@ export default function PriceCompare({ invoices, rules = {}, onAdd, onAmount }) 
   const lines = (rows || []).map(r => {
     const mine = cmp(r.unit, basis);
     const offers = (bySku.get(store.skuKey(r.sku)) || []).map(p => ({ ...p, cost: cmp(p.price, p.vat) })).sort((a, b) => a.cost - b.cost);
-    const best = offers[0];
+    const best = offers.find(o => !isSub(o));
     return { ...r, mine, offers, best, save: best && best.cost < mine ? (mine - best.cost) * r.qty : 0 };
   });
   const compared = lines.filter(l => l.best);
@@ -95,36 +97,36 @@ export default function PriceCompare({ invoices, rules = {}, onAdd, onAmount }) 
   // and catalogue numbers written in the description (SH26008700). The first that a store knows wins for that store.
   const searchOne = async l => {
     const codes = codesOf(l);
-    let left = stores, found = [], missed = [];
+    let left = stores, found = [], missed = [], stop = '';
     // a product link saved before for this item: read the page again (an open page, allowed by the store's rules)
     for (const p of prices.filter(p => p.sku === store.skuKey(l.sku) && p.url)) {
       const st = stores.find(([n]) => n === p.store); if (!st) continue;
-      try { const h = await store.readPricePage(p.url, st[0], st[1], l.sku); if (h) { found.push(h); left = left.filter(([n]) => n !== st[0]); } } catch { /* page gone: search again */ }
+      try { const h = await store.readPricePage(p.url, st[0], st[1], l.sku); if (h) { found.push(isSub(p) ? { ...h, title: SUB + h.title } : h); left = left.filter(([n]) => n !== st[0]); } } catch { /* page gone: search again */ }
     }
-    for (const c of codes) {
-      if (!left.length) break;
-      const r = await store.searchPrices(c, l.desc, left);
-      found.push(...(r.found || []).map(f => ({ ...f, code: c })));
-      const got = new Set((r.found || []).map(f => f.store));
-      left = left.filter(([n]) => !got.has(n));
-      missed = (r.missed || []).map(m => ({ ...m, code: c }));
+    for (const [name, domain] of left) {
+      const r = await store.findPrice(codes, l.desc, name, domain);
+      if (r.found) found.push({ ...r.found, title: (r.found.match === 'similar' ? SUB : '') + (r.found.title || l.desc) });
+      else if (r.missed) missed.push(r.missed);
     }
-    const saved = [];
+    if (/מפתח|מכסת/.test(missed[0]?.why || '')) stop = missed[0].why;
+    else { const m = saved('mor-cmp-miss') || {}, k = store.skuKey(l.sku); if (found.length) delete m[k]; else m[k] = Date.now(); localStorage.setItem('mor-cmp-miss', JSON.stringify(m)); }
+    const kept = [];
     for (const f of found) {
-      try { saved.push(await store.savePrice({ sku: l.sku, store: f.store, price: f.price, vat: f.vat, url: f.url, title: f.title || l.desc })); } catch { /* not a valid price */ }
+      try { kept.push(await store.savePrice({ sku: l.sku, store: f.store, price: f.price, vat: f.vat, url: f.url, title: f.title || l.desc })); } catch { /* not a valid price */ }
     }
-    if (saved.length) setPrices(ps => [...saved, ...ps.filter(x => !saved.some(n => n.sku === x.sku && n.store === x.store))]);
+    if (kept.length) setPrices(ps => [...kept, ...ps.filter(x => !kept.some(n => n.sku === x.sku && n.store === x.store))]);
     setMissed(m => ({ ...m, [store.skuKey(l.sku)]: missed.filter(x => left.some(([n]) => n === x.store)) }));
-    return saved.length;
+    if (stop) throw new Error(stop);
+    return kept.length;
   };
   const searchAll = async (list = rows, freshOnly = false) => {
-    const recent = k => prices.some(p => p.sku === k && Date.now() - new Date(p.checkedAt) < DAY);
+    const recent = k => prices.some(p => p.sku === k && Date.now() - new Date(p.checkedAt) < DAY) || !prices.some(p => p.sku === k) && Date.now() - ((saved('mor-cmp-miss') || {})[k] || 0) < 14 * DAY;  // not found lately: don't spend the free quota again
     const todo = (list || []).filter(r => store.skuKey(r.sku).length >= 4 && !(freshOnly && recent(store.skuKey(r.sku))));
     if (!todo.length) { if (!freshOnly) toast('אין פריטים עם מק"ט לחיפוש'); return; }
     let n = 0, i = 0, fail = '';
     for (const l of todo) {
       setAuto(`מחפש ${++i} מתוך ${todo.length}…`);
-      try { n += await searchOne(l); } catch (e) { fail = e.message; if (/הועלתה|מחובר/.test(fail)) break; }
+      try { n += await searchOne(l); } catch (e) { fail = e.message; if (/הועלתה|מחובר|מפתח|מכסת/.test(fail)) break; }
     }
     setAuto('');
     toast(fail && !n ? fail : n ? `נמצאו ${n} מחירים בחנויות` : 'לא נמצאו מחירים עם מע"מ ברור בחנויות');
@@ -225,9 +227,9 @@ function Line({ l, i, stores, missed, searchOne, vatStatus, setRow, add, del, re
         <div className="cmp-row mine"><span>בחשבונית</span><b>{money(Math.round(l.mine * 100) / 100)}</b><span className="muted small">{tag} ליחידה</span></div>
         {l.offers.map(o => (
           <div key={o.id} className={`cmp-row${o === l.best && o.cost < l.mine ? ' best' : ''}`}>
-            <span>{o.url ? <a href={o.url} target="_blank" rel="noopener">{o.store}</a> : o.store}</span>
+            <span>{o.url ? <a href={o.url} target="_blank" rel="noopener">{o.store}</a> : o.store}{isSub(o) && <em className="cmp-sub">תחליף</em>}</span>
             <b>{money(Math.round(o.cost * 100) / 100)}</b>
-            <span className="muted small">פורסם {money(o.price)} {o.vat === 'incl' ? 'כולל מע"מ' : 'לפני מע"מ'} · נבדק {fmtDate(o.checkedAt)}{Date.now() - new Date(o.checkedAt) > DAY ? ' · נבדק לפני יותר מיממה' : ''}</span>
+            <span className="muted small">{isSub(o) && <>{o.title.slice(SUB.length)} · לא נספר בחיסכון · </>}פורסם {money(o.price)} {o.vat === 'incl' ? 'כולל מע"מ' : 'לפני מע"מ'} · נבדק {fmtDate(o.checkedAt)}{Date.now() - new Date(o.checkedAt) > DAY ? ' · נבדק לפני יותר מיממה' : ''}</span>
             <button className="ghost small" onClick={() => del(o.id)} aria-label={`מחיקת המחיר של ${o.store}`}>✕</button>
           </div>
         ))}

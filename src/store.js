@@ -741,3 +741,15 @@ export async function readPricePage(url, store, domain, sku) {
   if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch { /* plain */ } throw new Error(msg); }
   return data.found;
 }
+
+// Finds the item in one store through a free outside search engine: by number, model, then name.
+// Returns { found: {…, match: 'exact' | 'similar'} } or { missed: {store, why, trace} }.
+export async function findPrice(codes, desc, store, domain) {
+  if (!sb) {
+    const r = await searchPrices(codes[0] || desc, desc, [[store, domain]]);
+    return r.found[0] ? { found: { ...r.found[0], match: codes[0]?.length % 2 ? 'similar' : 'exact' } } : { missed: r.missed[0] };
+  }
+  const { data, error } = await sb.functions.invoke('prices', { body: { action: 'find', codes, desc, store, domain } });
+  if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch { /* plain */ } throw new Error(msg); }
+  return data;
+}
