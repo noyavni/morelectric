@@ -8,7 +8,7 @@ export default function Login() {
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [byLink, setByLink] = useState(false);
-  const [face, setFace] = useState(true);    // Face ID first; email and password only if it does not work
+  const [face, setFace] = useState(() => !!store.passkeyHere());  // Face ID first when this phone has a key; email and password only if it does not work
   const [sent, setSent] = useState(false);
   // A sign-in link that failed (expired, already used) comes back with the reason in the address
   const [err, setErr] = useState(() => {
@@ -34,6 +34,8 @@ export default function Login() {
     let t;
     lockSupported().then(async ok => {
       if (!ok) return toPassword();
+      // no key on this phone yet: email and password once, then the app offers Face ID
+      if (!store.passkeyHere()) return toPassword(`בפעם הראשונה בטלפון הזה נכנסים עם מייל וסיסמה. מיד אחר כך נציע להפעיל כניסה עם ${lockName}.`);
       await store.passkeyPrepare('login');
       t = setInterval(() => { if (!document.getElementById('splash')) { clearInterval(t); faceLogin(true); } }, 150);
     });
@@ -68,7 +70,7 @@ export default function Login() {
           <p className="err" role="alert">{err}</p>
           <button className="pri wide" disabled={busy}>כניסה</button>
           <button type="button" className="ghost wide" onClick={() => { setErr(''); setByLink(true); }}>כניסה עם קישור במייל</button>
-          <button type="button" className="ghost wide small" onClick={() => { setErr(''); setFace(true); faceLogin(); }}>ניסיון חוזר עם {lockName}</button>
+          {store.passkeyHere() && <button type="button" className="ghost wide small" onClick={() => { setErr(''); setFace(true); faceLogin(); }}>ניסיון חוזר עם {lockName}</button>}
         </form>
       ) : !sent ? (
         <form onSubmit={run(async () => { await store.sendCode(email.trim()); setSent(true); })}>

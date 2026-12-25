@@ -646,8 +646,10 @@ export async function passkeyPrepare(kind) {
 }
 export async function passkeyRegister() {
   if (!sb) throw new Error('בהדגמה אין כניסה אמיתית');
-  const optionsJSON = await prepared('register');
-  const response = await startRegistration({ optionsJSON });
+  const optionsJSON = { ...(await prepared('register')), hints: ['client-device'] };
+  let response;
+  try { response = await startRegistration({ optionsJSON }); }
+  catch (e) { if (e?.name === 'InvalidStateError') { localStorage.setItem(PK, 'any'); return; } throw e; }  // this phone already has a key
   const { id } = await passkeyCall('register', { response });
   localStorage.setItem(PK, id);
 }
@@ -657,7 +659,10 @@ export async function passkeyRemove() {
 }
 export async function passkeyLogin() {
   if (!sb) throw new Error('בהדגמה אין כניסה אמיתית');
-  const optionsJSON = await prepared('login');
+  const id = passkeyHere();
+  // only this phone's own key, over its own Face ID: no QR code or key from another device
+  const optionsJSON = { ...(await prepared('login')), hints: ['client-device'] };
+  if (id && id !== 'any') optionsJSON.allowCredentials = [{ id, type: 'public-key', transports: ['internal'] }];
   let response;
   try { response = await startAuthentication({ optionsJSON }); }
   finally { passkeyPrepare('login'); }  // ready for another try
