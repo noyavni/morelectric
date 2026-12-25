@@ -11,6 +11,7 @@ export const VAT = 0.18;
 const STORES = [['ארכה', 'www.erco.co.il', 'https://www.erco.co.il/b2c/catalogsearch/result/?q={q}']];
 const DAY = 864e5;
 const SUB = 'תחליף: ';  // a similar product of another brand: shown, never counted as a saving
+const BY = ' ✓ תואם לפי: ';     // what was cross-checked: name, model, catalogue number
 const isSub = p => (p.title || '').startsWith(SUB);
 const ex = (price, vat) => (vat === 'incl' ? price / (1 + VAT) : price);   // before VAT
 const inc = (price, vat) => (vat === 'incl' ? price : price * (1 + VAT));  // including VAT
@@ -101,11 +102,11 @@ export default function PriceCompare({ invoices, rules = {}, onAdd, onAmount }) 
     // a product link saved before for this item: read the page again (an open page, allowed by the store's rules)
     for (const p of prices.filter(p => p.sku === store.skuKey(l.sku) && p.url)) {
       const st = stores.find(([n]) => n === p.store); if (!st) continue;
-      try { const h = await store.readPricePage(p.url, st[0], st[1], l.sku); if (h) { found.push(isSub(p) ? { ...h, title: SUB + h.title } : h); left = left.filter(([n]) => n !== st[0]); } } catch { /* page gone: search again */ }
+      try { const h = await store.readPricePage(p.url, st[0], st[1], l.sku); if (h) { found.push({ ...h, title: p.title || h.title }); left = left.filter(([n]) => n !== st[0]); } } catch { /* page gone: search again */ }
     }
     for (const [name, domain] of left) {
       const r = await store.findPrice(codes, l.desc, name, domain);
-      if (r.found) found.push({ ...r.found, title: (r.found.match === 'similar' ? SUB : '') + (r.found.title || l.desc) });
+      if (r.found) found.push({ ...r.found, title: (r.found.match === 'similar' ? SUB : '') + (r.found.title || l.desc) + (r.found.by?.length ? `${BY}${r.found.by.join(', ')}` : '') });
       else if (r.missed) missed.push(r.missed);
     }
     if (/מפתח|מכסת/.test(missed[0]?.why || '')) stop = missed[0].why;
@@ -229,7 +230,7 @@ function Line({ l, i, stores, missed, searchOne, vatStatus, setRow, add, del, re
           <div key={o.id} className={`cmp-row${o === l.best && o.cost < l.mine ? ' best' : ''}`}>
             <span>{o.url ? <a href={o.url} target="_blank" rel="noopener">{o.store}</a> : o.store}{isSub(o) && <em className="cmp-sub">תחליף</em>}</span>
             <b>{money(Math.round(o.cost * 100) / 100)}</b>
-            <span className="muted small">{isSub(o) && <>{o.title.slice(SUB.length)} · לא נספר בחיסכון · </>}פורסם {money(o.price)} {o.vat === 'incl' ? 'כולל מע"מ' : 'לפני מע"מ'} · נבדק {fmtDate(o.checkedAt)}{Date.now() - new Date(o.checkedAt) > DAY ? ' · נבדק לפני יותר מיממה' : ''}</span>
+            <span className="muted small">{isSub(o) ? <>{o.title.slice(SUB.length)} · לא נספר בחיסכון · </> : o.title?.includes(BY) && <>{o.title} · </>}פורסם {money(o.price)} {o.vat === 'incl' ? 'כולל מע"מ' : 'לפני מע"מ'} · נבדק {fmtDate(o.checkedAt)}{Date.now() - new Date(o.checkedAt) > DAY ? ' · נבדק לפני יותר מיממה' : ''}</span>
             <button className="ghost small" onClick={() => del(o.id)} aria-label={`מחיקת המחיר של ${o.store}`}>✕</button>
           </div>
         ))}

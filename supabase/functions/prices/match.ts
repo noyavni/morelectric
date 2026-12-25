@@ -70,7 +70,16 @@ export function fits(item: { codes: string[]; desc: string }, p: { title: string
   if (!main.length) return byWords(item.desc, p.title);
   if (main.some(k => a.o[k] !== b.o[k])) return '';
   for (const k of ['poles', 'curve', 'ka', 'ma']) if (a.o[k] && b.o[k] && a.o[k] !== b.o[k]) return '';
-  if (modelsOf(item.desc).some(m => hasCode(p.title, m) || up(p.title).split(/\s+/).includes(m))) return 'exact';
+  { const all = `${p.title} ${p.text || ''}`; if (modelsOf(item.desc).some(m => hasCode(all, m) || up(all).split(/\s+/).includes(m))) return 'exact'; }
   if (a.kind !== 'breaker' && a.kind !== 'rcd') { const w = words(p.title); if (![...words(item.desc)].some(x => w.has(x))) return ''; }
   return 'similar';
+}
+
+// Which of the three agree with the store's product: the name (kind and ratings), the model, the catalogue number.
+export function agrees(item: { codes: string[]; desc: string }, p: { title: string; text?: string }): string[] {
+  const all = `${p.title} ${p.text || ''}`, out: string[] = [];
+  if (fits({ codes: [], desc: item.desc }, { title: p.title })) out.push('שם');
+  if (modelsOf(item.desc).some(m => hasCode(all, m) || up(all).split(/\s+/).includes(m))) out.push('דגם');
+  if (item.codes.some(c => hasCode(all, c))) out.push('מק"ט');
+  return out;
 }

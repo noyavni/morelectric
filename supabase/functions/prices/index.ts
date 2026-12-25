@@ -3,7 +3,7 @@
 // A price is returned only when it is above 0 and the page says whether it includes VAT (no "call for price", no guessing).
 // Nothing is saved here: the app shows the results and saves them under the owner's account.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { fits, nameOf, storeName } from './match.ts';
+import { agrees, fits, modelsOf, nameOf, storeName } from './match.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -11,7 +11,7 @@ const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SE
 
 const UA = 'Mozilla/5.0 (compatible; MOR-price-check/1.0; one owner comparing their own supplier invoice)';
 const key = (s: string) => String(s || '').toUpperCase().replace(/[\s\-./]/g, '');
-type Hit = { store: string; domain: string; title: string; price: number; vat: 'incl' | 'excl'; url: string; via: string };
+type Hit = { store: string; domain: string; title: string; price: number; vat: 'incl' | 'excl'; url: string; via: string; ids?: string };
 type Miss = { store: string; domain: string; why: string };
 
 // The site's robots.txt rules for every robot (User-agent: *): a path it disallows is not visited.
@@ -115,19 +115,22 @@ async function readProduct(url: string, sku: string, d: { store: string; domain:
   const near = at >= 0 ? plain.slice(Math.max(0, at - 90), at + 120) : '';
   const vat = vatMg || vatOf('', near) || vatLd || vatOf(plain);
   if (!vat) return null;
-  return { ...d, title: title.slice(0, 160), price, vat, url, via };
+  // the catalogue numbers and models the page itself states, for cross-checking with the invoice
+  const ids = [...html.matchAll(/itemprop=["']sku["'][^>]*?(?:content=["']([^"']+)["']|>\s*([^<]+)<)/gi)].map(m => m[1] || m[2])
+    .concat([...plain.matchAll(/(?:מק["״”“'׳’]{0,2}ט|דגם|SKU|MODEL)(?:\s*(?:יצרן|ספק|מוצר))?\s*[:\-–]?\s*([A-Z0-9][A-Z0-9\-./]{3,30})/gi)].slice(0, 6).map(m => m[1])).join(' ').slice(0, 300);
+  return { ...d, title: title.slice(0, 160), price, vat, url, via, ids };
 }
 
 // Finding the item's page through an outside search engine (Tavily, free monthly quota; key in the TAVILY_API_KEY secret):
-// by the product's name, then the name in the store's words, then the catalogue number. The store's own search is not used; only the product page is opened,
+// by the product's name (also in the store's words), the model and the catalogue number; then the three are cross-checked on the page. The store's own search is not used; only the product page is opened,
 // and only if the store's rules allow it. The search engine gets the item's number and description, nothing else.
-type Found = Hit & { match: 'exact' | 'similar' };
+type Found = Hit & { match: 'exact' | 'similar'; by: string[] };
 async function webFind(d: { store: string; domain: string }, codes: string[], desc: string): Promise<Found | Miss> {
   const apiKey = Deno.env.get('TAVILY_API_KEY');
   if (!apiKey) return { ...d, why: 'צריך להגדיר את מפתח החיפוש החינמי (TAVILY_API_KEY) ב-Supabase' };
   const host = d.domain.replace(/^www\./, '');
-  const queries = [...new Set([nameOf(desc), storeName(desc), codes[codes.length > 1 ? 1 : 0]].filter(q => q && q.length >= 4))];
-  let similar: Found | null = null, priceless = false;
+  const queries = [...new Set([nameOf(desc), codes[codes.length > 1 ? 1 : 0], modelsOf(desc)[0], storeName(desc)].filter(q => q && q.length >= 4))];
+  let similar: Found | null = null, priceless = false, pages = 0;
   const seen = new Set<string>();
   for (const query of queries) {
     let list: any[] = [];
@@ -151,12 +154,15 @@ async function webFind(d: { store: string; domain: string }, codes: string[], de
       return match ? [{ url: u.href, match }] : [];
     }).sort((a, b) => Number(b.match === 'exact') - Number(a.match === 'exact'));
     for (const c of cand.slice(0, 3)) {
-      if (c.match === 'similar' && similar) continue;
+      if (pages >= 6) break;
+      pages++;
       const h = await readProduct(c.url, codes[0] || 'X', d, 'web', true);
       if (!h) { priceless = true; continue; }
-      const match = fits({ codes, desc }, { title: h.title }) || (c.match === 'exact' ? 'exact' : '');  // the page's own title decides
-      if (match === 'exact') return { ...h, match };
-      if (match === 'similar') similar = { ...h, match };
+      // the page's own title, number and model decide, not the search engine's words
+      const page = { title: h.title, text: h.ids }, match = fits({ codes, desc }, page), by = agrees({ codes, desc }, page);
+      note(`· ${h.title.slice(0, 60)}`, `${match || 'לא מתאים'}: ${by.join(', ') || '-'}`);
+      if (match === 'exact') return { ...h, match, by };
+      if (match === 'similar' && (!similar || by.length > similar.by.length)) similar = { ...h, match, by };
     }
   }
   return similar || { ...d, why: priceless ? 'נמצא דף מתאים, אבל בלי מחיר עם מע"מ ברור' : 'לא נמצא מוצר זהה או תחליף מתאים' };
