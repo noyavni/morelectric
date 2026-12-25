@@ -117,7 +117,8 @@ async function searchStore(d: { store: string; domain: string }, sku: string, de
     const p = list.find((p: any) => key(p.sku) === sku) || list.find((p: any) => hasSku(`${p.sku} ${p.name}`, sku));
     if (!p) return { ...d, why: 'לא נמצא באתר' };
     // the Store API shows the price as the shop displays it: the product page says whether that includes VAT
-    const viaPage = p.permalink ? await readProduct(p.permalink, sku, d, 'woocommerce') : null;
+    const same = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '') === d.domain.replace(/^www\./, ''); } catch { return false; } };
+    const viaPage = p.permalink && same(p.permalink) ? await readProduct(p.permalink, sku, d, 'woocommerce') : null;
     if (viaPage) return viaPage;
     return { ...d, why: 'לא כתוב באתר אם המחיר כולל מע"מ' };
   }
