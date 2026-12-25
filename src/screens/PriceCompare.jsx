@@ -8,7 +8,7 @@ import { searchInvoices, folderNamesOf } from './Invoices.jsx';
 // Only stores with a real price and a known VAT basis take part: no "call for price", no 0.00, no "from".
 export const VAT = 0.18;
 // The store to compare with: ארכה only (the owner's choice). More can be added in the store list.
-const STORES = [['ארכה', 'erco.co.il']];
+const STORES = [['ארכה', 'www.erco.co.il']];
 const DAY = 864e5;
 const ex = (price, vat) => (vat === 'incl' ? price / (1 + VAT) : price);   // before VAT
 const inc = (price, vat) => (vat === 'incl' ? price : price * (1 + VAT));  // including VAT
@@ -36,13 +36,13 @@ export default function PriceCompare({ invoices, rules = {}, onAdd, onAmount }) 
   const [prices, setPrices] = useState([]);
   const [vatStatus, setVatStatus] = useState(() => localStorage.getItem('mor-vat') || 'licensed');  // licensed: עוסק מורשה / חברה; exempt: עוסק פטור
   const [busy, setBusy] = useState(''), [err, setErr] = useState('');
-  const [stores, setStores] = useState(() => saved('mor-cmp-stores3') || STORES);
+  const [stores, setStores] = useState(() => saved('mor-cmp-stores4') || STORES);
   const inv = list.find(x => x.id === invId);
   const cmp = vatStatus === 'exempt' ? inc : ex;     // the amount that really costs the owner
 
   useEffect(() => { store.listPrices().then(setPrices).catch(e => setErr(e.message)); }, []);
   useEffect(() => { localStorage.setItem('mor-vat', vatStatus); }, [vatStatus]);
-  useEffect(() => { localStorage.setItem('mor-cmp-stores3', JSON.stringify(stores)); }, [stores]);
+  useEffect(() => { localStorage.setItem('mor-cmp-stores4', JSON.stringify(stores)); }, [stores]);
   useEffect(() => {  // the items read before for this invoice
     localStorage.setItem('mor-cmp-inv', invId);
     const s = invId && saved(`mor-cmp-${invId}`);
