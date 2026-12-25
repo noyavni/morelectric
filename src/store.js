@@ -632,6 +632,7 @@ async function passkeyCall(action, payload = {}) {
   return data;
 }
 export const passkeyHere = () => localStorage.getItem(PK);
+export const passkeyForget = () => localStorage.removeItem(PK);
 // iPhone opens Face ID only straight after a tap: the server's challenge is fetched beforehand, so the tap goes
 // directly to the phone. A challenge is good for 5 minutes; a fresh one is fetched after 4.
 const ready = { login: null, register: null };

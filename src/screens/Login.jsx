@@ -24,6 +24,9 @@ export default function Login() {
     catch (x) {
       // an automatic try the phone refused at once (no tap yet) is not a failed face: wait for the tap
       if (auto === true && Date.now() - t0 < 1500) { setBusy(false); return; }
+      // the phone has no key for this site after all (it offered a QR code or a security key, and was closed):
+      // forget it here, so the next visit goes straight to email and password and offers Face ID again
+      if (x?.name === 'NotAllowedError') store.passkeyForget();
       const why = x?.name === 'NotAllowedError' ? '' : ` (${x?.name && x.name !== 'Error' ? x.name + ': ' : ''}${x?.message || 'שגיאה'})`;
       toPassword(store.passkeyHere() ? `לא זיהינו אותך. אפשר להיכנס עם מייל וסיסמה.${why}` : `בטלפון הזה עוד אין כניסה עם ${lockName}. נכנסים פעם אחת עם מייל וסיסמה, ומיד אחר כך נציע להפעיל.${why}`);
     }

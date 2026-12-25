@@ -90,6 +90,7 @@ export default function Settings({ profile, setProfile, onSaved, onboarding, rel
                 <div className="row-gap"><button onClick={() => store.addDemoRequests(10).then(() => { reload?.(); toast('נוספו 10 בקשות לדוגמה'); })}>הוספת 10 בקשות לדוגמה</button>
                 <button onClick={() => { store.resetDemo(); location.reload(); }}>איפוס נתוני הדגמה</button></div></>
               : <><DemoRequests reload={reload} /><PasswordChange /><button style={{ marginTop: 12 }} onClick={() => store.signOut()}>התנתקות</button></>}
+            <p className="small muted" style={{ marginTop: 16 }}>גרסה {__BUILD__}</p>
             {profile?.phone && <p className="small muted" style={{ marginTop: 16 }}>בדיקה: <a href={waLink(profile.phone, 'בדיקה')} target="_blank" rel="noopener">שליחת הודעת וואטסאפ לעצמי</a></p>}
           </aside>}
         </div>
