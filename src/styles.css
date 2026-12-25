@@ -498,3 +498,6 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .disc-alerts li>button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center;width:100%;padding:10px 0;text-align:start;font-weight:400}.disc-name{display:grid;overflow-wrap:anywhere}.disc-facts{grid-column:1/-1;color:var(--ink);font-size:14px}
 .disc-move{display:flex;gap:6px;align-items:center;white-space:nowrap}.disc-move s{color:var(--mute)}.disc-move i{font-style:normal;color:var(--mute)}.disc-move b{padding:3px 10px;border-radius:999px;background:#b3261e;color:#fff;font-size:14.5px}
 .disc-alerts.calm{border:1px solid var(--line);padding:10px 14px;box-shadow:none}.calm h2{margin:0;font-size:16px}.calm p{margin:2px 0 0}
+.disc-claim{width:100%;margin:4px 0 8px}
+.claim-list{list-style:none;margin:0;padding:0;max-height:45vh;overflow:auto}.claim-list li+li{border-top:1px solid var(--line)}.claim-list label{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;min-height:52px;padding:6px 0;margin:0}.claim-list input{width:22px;height:22px;margin:0}.claim-list label>span{display:grid;overflow-wrap:anywhere}.claim-list label>b{font-variant-numeric:tabular-nums}
+.claim-sum{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px;padding:10px 0;border-top:2px solid var(--ink);margin-top:4px}

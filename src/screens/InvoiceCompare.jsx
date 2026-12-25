@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import * as store from '../store.js';
 import { Sheet, useToast } from '../components.jsx';
 import { money, invKindOf, invTopicOf } from '../util.js';
-import { discountPdf, sharePdf } from '../report.js';
+import { discountPdf, refundPdf, sharePdf } from '../report.js';
 import { searchInvoices, folderNamesOf } from './Invoices.jsx';
 
 // Comparing item prices between the owner's own invoices, by catalogue number (מק"ט).
@@ -109,18 +109,18 @@ export function matchItems(invoices, data) {
   }).sort(byChange);
 }
 
-export function CompareScreen() {
+export function CompareScreen({ profile }) {
   const toast = useToast();
   const [data, setData] = useState(null);
   useEffect(() => { Promise.all([store.listInvoices(), store.listSupplierRules()]).then(([l, r]) => setData({ l, r })).catch(e => { toast(e.message); setData({ l: [], r: {} }); }); }, []); // eslint-disable-line
   return <>
     <header className="top"><div className="bar"><div><h1>השוואת חשבוניות</h1><p>אותו פריט, מחיר שונה: לפי מק"ט</p></div></div></header>
-    <main>{data ? <InvoiceCompare invoices={data.l} rules={data.r} onAdd={inv => setData(d => ({ ...d, l: [...d.l, inv] }))}
+    <main>{data ? <InvoiceCompare profile={profile} invoices={data.l} rules={data.r} onAdd={inv => setData(d => ({ ...d, l: [...d.l, inv] }))}
       onAmount={(id, amount) => setData(d => ({ ...d, l: d.l.map(x => (x.id === id ? { ...x, amount } : x)) }))} /> : <div className="center muted">טוען…</div>}</main>
   </>;
 }
 
-function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
+function InvoiceCompare({ profile, invoices, rules, onAdd, onAmount }) {
   const list = useMemo(() => [...invoices].sort((a, b) => b.date.localeCompare(a.date)), [invoices]);
   const names = useMemo(() => folderNamesOf(list, rules), [list, rules]);
   const nameOf = useMemo(() => x => names[x.id] || x.supplier || x.fileName || 'לא ידוע', [names]);
@@ -191,7 +191,7 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
 
   return (
     <section className="cmp">
-      <div hidden={!!q.trim()}><DiscAlerts items={everything} left={unread} open={setItem} /></div>
+      <div hidden={!!q.trim()}><DiscAlerts items={everything} left={unread} open={setItem} profile={profile} /></div>
       <div className="search cmp-find">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
         <input id="cmp-item-q" type="search" placeholder={'חיפוש פריט לפי שם או מק"ט'} value={q} onChange={e => setQ(e.target.value)} aria-label="חיפוש פריט בכל החשבוניות" />
@@ -252,8 +252,38 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
   );
 }
 
+// A refund request to one supplier: the owner picks the items, and gets one PDF with every invoice behind the sum.
+function Claim({ open, close, items, profile }) {
+  const toast = useToast(), [who, setWho] = useState(''), [out, setOut] = useState([]), [busy, setBusy] = useState(false);
+  const sum = xs => r2(xs.reduce((t, i) => t + i.disc.cut.lost, 0)), names = [...new Set(items.map(i => i.name))].sort((a, b) => sum(items.filter(i => i.name === b)) - sum(items.filter(i => i.name === a)));
+  const store = names.includes(who) ? who : names[0], id = i => `${i.name}|${i.key}`;
+  const mine = items.filter(i => i.name === store).sort((a, b) => b.disc.cut.lost - a.disc.cut.lost), on = mine.filter(i => !out.includes(id(i))), total = sum(on);
+  const send = async () => {
+    setBusy(true);
+    try {
+      const blob = await refundPdf({ items: on.map(i => ({ desc: i.desc, sku: i.sku, cut: i.disc.cut })), store, owner: profile?.name, phone: profile?.phone, vat: VAT, day: new Date().toLocaleDateString('en-CA') });
+      const said = await sharePdf(blob, `דרישת החזר ${store}`); if (said) toast(said);
+    } catch (e) { toast(e.message || 'הפקת הדוח נכשלה'); }
+    setBusy(false);
+  };
+  return (
+    <Sheet open={open && items.length > 0} onClose={close} label="דוח לדרישת החזר">
+      <h3>דוח לדרישת החזר</h3>
+      {names.length > 1 && <div className="chips" role="radiogroup" aria-label="ספק">{names.map(n => <button key={n} role="radio" aria-checked={n === store} className={n === store ? 'on' : ''} onClick={() => setWho(n)}>{n}</button>)}</div>}
+      <p className="muted small" style={{ margin: '4px 0 8px' }}>{names.length > 1 ? '' : `${store}. `}כל הפריטים שההנחה בהם בוטלה או ירדה והמחיר עלה בגלל זה. אפשר להוריד סימון מפריט שלא רוצים לכלול.</p>
+      <ul className="claim-list">{mine.map(i => { const c = i.disc.cut; return <li key={id(i)}><label>
+        <input type="checkbox" checked={!out.includes(id(i))} onChange={() => setOut(o => (o.includes(id(i)) ? o.filter(x => x !== id(i)) : [...o, id(i)]))} />
+        <span><b>{i.desc || 'פריט'}</b><small className="muted">{c.off}% ← {c.offNow > 0 ? `${c.offNow}%` : 'אין הנחה'} · מ{heMonth(c.since)}</small></span><b>{money(c.lost)}</b></label></li>; })}</ul>
+      <div className="claim-sum"><span>{on.length === 1 ? 'פריט אחד' : `${on.length} פריטים`}</span><span>לפני מע"מ {money(total)}</span><b>כולל מע"מ {money(r2(total * (1 + VAT)))}</b></div>
+      <div className="hist-report"><button className="primary" disabled={busy || !on.length} onClick={send}>{busy ? 'מכין…' : 'הפקת הדוח (PDF)'}</button><button onClick={close}>סגירה</button></div>
+      <p className="muted small">לפני ששולחים, כדאי לפתוח את החשבוניות ולוודא שהמחיר וההנחה נקראו נכון.</p>
+    </Sheet>
+  );
+}
+
 // Shown on the page itself: items whose discount was cancelled, or got smaller, in any of the materials invoices.
-function DiscAlerts({ items, left, open }) {
+function DiscAlerts({ items, left, open, profile }) {
+  const [claim, setClaim] = useState(false), owed = [...items].filter(i => !i.check && i.disc.cut?.lost > 0);
   const [tab, setTab] = useState(''), [more, setMore] = useState(false);
   const ok = items.filter(i => !i.check && i.offers.length > 1);
   const gone = ok.filter(i => i.disc.gone).sort((a, b) => b.disc.gone.lost - a.disc.gone.lost || b.disc.gone.off - a.disc.gone.off);
@@ -273,6 +303,8 @@ function DiscAlerts({ items, left, open }) {
         <h2>{gone.length ? 'הייתה הנחה, ועכשיו אין' : 'ההנחה ירדה'}</h2>
         <p>{gone.length ? (gone.length === 1 ? 'פריט אחד' : `${gone.length} פריטים`) : (less.length === 1 ? 'פריט אחד' : `${less.length} פריטים`)}{gone.length > 0 && lost >= 1 && <> · שילמת כ-<b>{money(Math.round(lost))}</b> יותר, לפני מע"מ</>}</p></div></div>
       <div className="disc-body">
+        {owed.length > 0 && <button className="primary disc-claim" disabled={left > 0} onClick={() => setClaim(true)}>{left > 0 ? `דוח לדרישת החזר יהיה מוכן בעוד ${left} חשבוניות` : 'דוח לדרישת החזר מהספק (PDF)'}</button>}
+        <Claim open={claim} close={() => setClaim(false)} items={owed} profile={profile} />
         {gone.length > 0 && less.length > 0 && <div className="chips" role="radiogroup" aria-label="סוג השינוי">{[['gone', `בוטלה (${gone.length})`], ['less', `ירדה (${less.length})`]].map(([k, t]) =>
           <button key={k} role="radio" aria-checked={on === k} className={on === k ? 'on' : ''} onClick={() => { setTab(k); setMore(false); }}>{t}</button>)}</div>}
         <ul>{(more ? list : list.slice(0, 5)).map(i => { const c = i.disc.cut; return <li key={`${i.name}|${i.key}`}><button className="ghost" onClick={() => open(i)}>

@@ -109,6 +109,52 @@ export async function discountPdf({ desc, sku, store, cut, bought, vat, day }) {
   return p.done('המחירים ליחידה, לפני מע"מ, לפי החשבוניות.');
 }
 
+// Asking one supplier for a refund: every chosen item whose discount was cancelled or got smaller, with the invoices behind each sum.
+// items: [{ desc, sku, cut }], cut as in discountPdf.
+export async function refundPdf({ items, store, owner, phone, vat, day }) {
+  const p = await paper(), { text, line, fit, box } = p, r2 = n => Math.round(n * 100) / 100, m2 = n => money(r2(n)), grey = '#5b6572', off = n => (n > 0 ? `${n}%` : 'אין'); let y;
+  const page = () => { p.page(); y = M; }, room = h => { if (y + h > H - 120) { page(); return true; } };
+  const month = m => `${m.slice(5)}/${m.slice(0, 4)}`;
+  const total = r2(items.reduce((t, i) => t + i.cut.lost, 0)), withVat = r2(total * (1 + vat)), invoices = new Set(items.flatMap(i => i.cut.rows.filter(x => x.lost > 0).map(x => x.inv.id))).size;
+  const cell = (c, r, bold) => { const [, x, f, w, o] = c, v = f(r); text(w ? fit(v, w, `${o?.bold || bold ? 700 : 400} 21px`) : v, x, y + 32, { size: 21, ...o }); };
+  const table = (cols, rows) => {
+    const head = () => { box(y, 46, '#eef1f5'); cols.forEach(([t, x, , , o]) => text(t, x, y + 31, { size: 19, bold: true, left: o?.left })); y += 46; };
+    room(140); head();
+    for (const r of rows) { if (room(46)) head(); cols.forEach(c => cell(c, r)); y += 46; line(y - 2); }
+  };
+  page();
+  text('דרישת החזר עקב ביטול הנחה', R, y + 40, { size: 44, bold: true }); y += 92;
+  text(`לכבוד: ${store}`, R, y, { size: 28, bold: true }); y += 42;
+  if (owner) { text(`מאת: ${owner}`, R, y); y += 36; }
+  if (phone) { text('טלפון:', R, y); text(phone, R - 80, y, { ltr: true }); y += 36; }
+  text(`תאריך: ${dmy(day)}`, R, y, { color: grey }); y += 30; line(y, '#b4642a', 4); y += 46;
+  const gone = items.filter(i => !i.cut.offNow).length, less = items.length - gone;
+  text(`ההנחה שניתנה לי ${[gone && `בוטלה ב${gone === 1 ? 'פריט אחד' : `-${gone} פריטים`}`, less && `ירדה ב${less === 1 ? 'פריט אחד' : `-${less} פריטים`}`].filter(Boolean).join(', ו')}.`, R, y); y += 36;
+  text('אבקש החזר או זיכוי על ההפרש שחויבתי בו, לפי הפירוט בדוח.', R, y); y += 34;
+  box(y, 116, '#fbeeee');
+  text('סכום ההחזר, כולל מע"מ', R - 24, y + 42, { size: 21, color: grey }); text(money(withVat), R - 24, y + 92, { size: 40, bold: true, color: '#b3261e' });
+  text('לפני מע"מ', M + 560, y + 42, { size: 21, color: grey }); text(money(total), M + 560, y + 92, { size: 32, bold: true });
+  text('פריטים / חשבוניות', M + 260, y + 42, { size: 21, color: grey }); text(`${items.length} / ${invoices}`, M + 260, y + 92, { size: 32, bold: true }); y += 170;
+
+  text('סיכום לפי פריט', R, y, { size: 30, bold: true }); y += 20;
+  table([['פריט', R - 14, i => i.desc || 'פריט', 350], ['מק"ט', R - 390, i => i.sku, 200], ['הנחה קודמת', R - 610, i => off(i.cut.off)], ['הנחה עכשיו', R - 740, i => off(i.cut.offNow)], ['מחודש', R - 865, i => month(i.cut.since)], ['הפרש', M + 14, i => m2(i.cut.lost), 0, { left: true, bold: true }]], items);
+  y += 8; box(y, 52, '#f6f7f9'); text('סה"כ לפני מע"מ', R - 14, y + 36, { bold: true }); text(money(total), M + 14, y + 36, { bold: true, left: true }); y += 100;
+
+  room(260); text('פירוט לפי חשבוניות', R, y, { size: 30, bold: true }); y += 20;
+  for (const i of items) {
+    room(230); y += 34;
+    text(fit(i.desc || 'פריט', 620, '700 24px'), R, y, { bold: true }); text(fit(`${i.sku}`, 300), M, y, { left: true, ltr: true, color: grey }); y += 32;
+    text(`${i.cut.off}% הנחה עד ${month(i.cut.until)}, במחיר ${m2(i.cut.was)} ליחידה. מ-${month(i.cut.since)}: ${i.cut.offNow > 0 ? `${i.cut.offNow}% הנחה` : 'אין הנחה'}.`, R, y, { size: 21, color: grey }); y += 16;
+    table([['חשבונית', R - 14, r => docOf(r.inv) || 'חשבונית', 260], ['תאריך', R - 290, r => dmy(r.inv.date)], ['כמות', R - 440, r => String(r.qty)], ['הנחה', R - 520, r => off(r.off)], ['מחיר ששולם', R - 610, r => m2(r.paid)], ['מחיר עם ההנחה', R - 755, r => m2(r.paid - r.each)], ['הפרש', M + 14, r => m2(r.lost), 0, { left: true, bold: true }]], i.cut.rows.filter(r => r.lost > 0));
+    y += 6; text('סה"כ לפריט', R - 14, y + 28, { size: 21, bold: true }); text(m2(i.cut.lost), M + 14, y + 28, { size: 21, bold: true, left: true }); y += 46;
+  }
+  y += 30; room(230); line(y, '#1d232b', 3);
+  for (const [t, v] of [['סה"כ לפני מע"מ', total], [`מע"מ ${Math.round(vat * 100)}%`, r2(withVat - total)], ['סה"כ להחזר, כולל מע"מ', withVat]]) { y += 42; const o = { size: v === withVat ? 28 : 24, bold: v === withVat }; text(t, R - 14, y, o); text(money(v), M + 14, y, { ...o, left: true }); }
+  y += 52;
+  for (const t of ['אופן החישוב: המחיר ליחידה ששולם, פחות המחיר עם ההנחה הקודמת, כפול הכמות.', 'עלייה במחיר המחירון עצמו לא נכללת בסכום.']) { room(34); text(t, R, y, { size: 20, color: grey }); y += 32; }
+  return p.done('המחירים ליחידה, לפני מע"מ, לפי החשבוניות.');
+}
+
 // On a phone: the share sheet (save, WhatsApp, email); on a computer: a download. Returns what to tell the user, if anything.
 export async function shareFile(blob, name) {
   if (framed) return 'בהדגמה בתוך Claude אי אפשר להוריד קבצים. באתר עצמו הדוח יישמר או ישותף.';
