@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import * as store from '../store.js';
 import { Sheet, useToast } from '../components.jsx';
-import { money } from '../util.js';
+import { money, invKindOf } from '../util.js';
 import { searchInvoices, folderNamesOf } from './Invoices.jsx';
 
 // Comparing item prices between the owner's own invoices, by catalogue number (מק"ט).
@@ -84,6 +84,7 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
   const chosen = ids.map(id => list.find(x => x.id === id)).filter(Boolean);
   const [data, setData] = useState({});   // invoice id → { rows, basis } | { busy } | { err }
   const [picking, setPicking] = useState(() => !(saved('mor-cmp-ids') || []).length);
+  const [item, setItem] = useState(null);   // the item whose history is open
   const [view, setView] = useState(null), [show, setShow] = useState('both'), [q, setQ] = useState('');
   const [mA, setMA] = useState(''), [mB, setMB] = useState('');
   useEffect(() => { localStorage.setItem('mor-cmp-ids', JSON.stringify(ids)); }, [ids]);
@@ -160,7 +161,7 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
         <ol className="cmp-list">{shown.map(i => {
           const cmp = i.offers.length > 1 && !i.check;
           return <li key={i.key} className={`cmp-item${!cmp ? '' : i.change >= SAME ? ' went-up' : i.change <= -SAME ? ' went-down' : ''}`}>
-            <div className="cmp-head"><div><b>{i.desc || 'פריט'}</b><span className="muted small"> · מק"ט <span dir="ltr">{i.sku}</span></span></div>{cmp && <Change v={i.change} big />}</div>
+            <div className="cmp-head"><button className="ghost cmp-open" onClick={() => setItem(i)}><b>{i.desc || 'פריט'}</b><span className="muted small">מק"ט <span dir="ltr">{i.sku}</span></span><span className="linklike small">כל החודשים והמחירים</span></button>{cmp && <Change v={i.change} big />}</div>
             {i.check && <p className="cmp-doubt">{i.check}. לוחצים על שורה כדי לראות את הפריט בחשבונית.</p>}
             <div className="cmp-bars">{i.offers.map((o, n) => {
               const prev = i.offers[n + 1], best = cmp && i.max - i.min > MIN_DIFF && o.price - i.min <= MIN_DIFF, off = o.rows.length === 1 ? offOf(o.rows[0]) : o.list > 0 ? Math.round((1 - o.price / o.list) * 1000) / 10 : 0;
@@ -176,9 +177,58 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
           </li>; })}</ol>
         <p className="muted small">ההשוואה היא לפי המחיר ליחידה אחרי הנחה, לפני מע"מ. החץ בכל שורה הוא מול הקנייה הקודמת. לחיצה על שורה פותחת את החשבונית ומסמנת בה את הפריט.</p>
       </>}
+      <History item={item} hidden={!!view} list={list} nameOf={nameOf} data={data} read={read} open={inv => setView({ inv, key: item.key })} close={() => setItem(null)} />
       <Preview inv={view?.inv} name={view && nameOf(view.inv)} focus={view?.key ? (data[view.inv.id]?.rows || []).map((r, n) => ({ ...r, n })).filter(r => codeOf(r) === view.key) : null} basis={view && data[view.inv.id]?.basis}
         swap={n => swap(view.inv, n)} on={view && ids.includes(view.inv.id)} toggle={() => { toggle(view.inv); setView(null); }} close={() => setView(null)} />
     </section>
+  );
+}
+
+// One item over time: every month it was bought in, with its price, from all of the supplier's invoices in the system
+// (not only the chosen ones; the others are read here, once, and remembered).
+function History({ item, hidden, list, nameOf, data, read, open, close }) {
+  const names = new Set((item?.offers || []).map(o => nameOf(o.inv)));
+  const from = item ? list.filter(x => item.offers.some(o => o.inv.id === x.id) || (names.has(nameOf(x)) && invKindOf(x) === 'expense')) : [];
+  const left = from.filter(x => !data[x.id] || data[x.id].busy).length, failed = from.filter(x => data[x.id]?.err).length;
+  useEffect(() => {
+    if (!item) return;
+    let off = false;
+    (async () => { for (const x of from) { if (off) return; if (!data[x.id]) await read(x); } })();
+    return () => { off = true; };
+  }, [item?.key]); // eslint-disable-line
+  const all = item ? matchItems(from, data).find(i => i.key === item.key) || item : null;
+  const bad = o => o.rows.some(r => !r.sure && !r.ok);
+  const months = all ? [...new Set(all.offers.map(o => monthOf(o.inv.date)))].sort().map(m => {
+    const offers = all.offers.filter(o => monthOf(o.inv.date) === m), good = offers.filter(o => !bad(o)), qty = good.reduce((t, o) => t + o.qty, 0);
+    const avg = f => (qty ? good.reduce((t, o) => t + f(o) * o.qty, 0) / qty : null);
+    return { m, offers, qty, price: avg(o => o.price), list: avg(o => o.list) };
+  }) : [];
+  const known = months.filter(x => x.price != null), prices = known.map(x => x.price), min = Math.min(...prices), max = Math.max(...prices);
+  const change = known.length > 1 ? known[known.length - 1].price / known[0].price - 1 : 0;
+  return (
+    <Sheet open={!!item && !hidden} onClose={hidden ? () => {} : close} label="הפריט לפי חודשים">
+      {all && <>
+        <h3>{all.desc || 'פריט'}</h3>
+        <p className="muted small" style={{ margin: '2px 0 0' }}>מק"ט <span dir="ltr">{all.sku}</span> · {[...names].join(', ')}</p>
+        {left > 0 && <p className="cmp-wait" role="status">מחפש את הפריט בשאר החשבוניות… נשארו {left}</p>}
+        {all.check && <p className="cmp-doubt">{all.check}. כדאי לבדוק בחשבונית לפני שמסתמכים על השינוי.</p>}
+        <div className="hist-sum">
+          <div><small>מופיע ב</small><b>{months.length === 1 ? 'חודש אחד' : `${months.length} חודשים`}</b></div>
+          {known.length > 1 && <><div><small>הכי זול</small><b>{money(r2(min))}</b></div><div><small>הכי יקר</small><b>{money(r2(max))}</b></div><Change v={change} big /></>}
+        </div>
+        <ol className="hist">{[...months].reverse().map(x => {
+          const prev = known[known.findIndex(k => k.m === x.m) - 1], off = x.price != null && x.list > 0 ? Math.round((1 - x.price / x.list) * 100) : 0;
+          return <li key={x.m} className={known.length > 1 && x.price != null && max - min > MIN_DIFF && x.price - min <= MIN_DIFF ? 'best' : ''}>
+            <div className="hist-row"><span><b>{heMonth(x.m)}</b><small className="muted">כמות: {x.qty || x.offers.reduce((t, o) => t + o.qty, 0)}</small></span>
+              <span className="cmp-prices"><b>{x.price == null ? 'לבדיקה' : money(r2(x.price))}</b>{x.price != null && <small className="muted">{off > 0 ? `ליחידה ${money(r2(x.list))} · הנחה ${off}%` : 'בלי הנחה'}</small>}</span>
+              <span className="cmp-tag">{prev && x.price != null && <Change v={x.price / prev.price - 1} />}</span></div>
+            {x.offers.map(o => <button key={o.inv.id} className="ghost hist-inv" onClick={() => open(o.inv)}><span>חשבונית {dmy(o.inv.date)}{bad(o) ? ' · לא ודאי' : ''}</span><span>{x.offers.length > 1 ? `${money(r2(o.price))} · ` : ''}הצגה ‹</span></button>)}
+          </li>; })}</ol>
+        {failed > 0 && <p className="muted small">{failed === 1 ? 'חשבונית אחת לא נקראה.' : `${failed} חשבוניות לא נקראו.`}</p>}
+        <p className="muted small">המחיר הוא ליחידה, אחרי הנחה ולפני מע"מ. כשיש כמה קניות באותו חודש מוצג הממוצע. החץ הוא מול החודש הקודם שבו הפריט נקנה.</p>
+        <button onClick={close}>סגירה</button>
+      </>}
+    </Sheet>
   );
 }
 
