@@ -421,14 +421,14 @@ async function seedDemoInvoices() {
   }
   // materials invoices of one supplier with item lines, for comparing invoices (sample items and prices)
   for (const [no, ago, items] of [
-    ['88231', -9, [['62101141016', 'ABB SN201M C16+N 10kA', 4, 62], ['2CSR255080R1165', 'ABB RCBO 16A 30mA', 2, 189], ['NYY325', 'Cable NYY 3x2.5', 100, 5.1], ['LG8015', 'Socket double', 12, 14.9]]],
+    ['88231', -9, [['62101141016', 'ABB SN201M C16+N 10kA', 4, 62], ['2CSR255080R1165', 'ABB RCBO 16A 30mA', 2, 189], ['NYY325', 'Cable NYY 3x2.5', 100, 5.1, 15], ['LG8015', 'Socket double', 12, 14.9]]],
     ['87410', -48, [['62101141016', 'ABB SN201M C16+N 10kA', 6, 57.5], ['NYY325', 'Cable NYY 3x2.5', 50, 5.4], ['LG8015', 'Socket double', 10, 16.5]]],
     ['86002', -95, [['62101141016', 'ABB SN201M C16+N 10kA', 3, 55], ['NYY325', 'Cable NYY 3x2.5', 100, 4.8], ['TP1920', 'Insulation tape 19mm', 20, 3.2]]],
   ]) {
     const day = addDays(today(), ago), [y, m, d] = day.split('-'), id = uid(), path = `inv/${id}.pdf`;
     const net = items.reduce((s, [, , q, u]) => s + q * u, 0), vat = Math.round(net * 18) / 100, total = +(net + vat).toFixed(2);
     await idbDo('readwrite', s => s.put(demoPdf(['Hashmal Yashir Ltd', `Tax invoice no. ${no}`, `Date: ${d}/${m}/${y}`, 'SKU  Item  Qty  Price  Disc %  Total',
-      ...items.map(([k, n, q, u]) => `${k}  ${n}  ${q}  ${(u / 0.8).toFixed(2)}  20  ${(q * u).toFixed(2)}`), `Before VAT: ${net.toFixed(2)}`, `VAT 18%: ${vat.toFixed(2)}`, `Total: ${total.toFixed(2)} ILS`], 'Hashmal Yashir Ltd'), path));
+      ...items.map(([k, n, q, u, off]) => `${k}  ${n}  ${q}  ${(u / (1 - (off || 20) / 100)).toFixed(2)}  ${off || 20}  ${(q * u).toFixed(2)}`), `Before VAT: ${net.toFixed(2)}`, `VAT 18%: ${vat.toFixed(2)}`, `Total: ${total.toFixed(2)} ILS`], 'Hashmal Yashir Ltd'), path));
     list.push({ id, date: day, dateChecked: true, supplier: 'חשמל ישיר בע״מ', subject: `חשבונית מס ${no}`, amount: total, path, fileName: `invoice-${no}.pdf`, source: 'email', receivedAt: new Date().toISOString(), kind: 'expense', manual: true, topic: 'materials' });
   }
   // Documents the owner issued in חשבונית ירוקה (a copy reaches their email): income
