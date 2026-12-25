@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import * as store from '../store.js';
 import { Sheet, useToast } from '../components.jsx';
-import { money, invKindOf } from '../util.js';
+import { money } from '../util.js';
 import { searchInvoices, folderNamesOf } from './Invoices.jsx';
 
 // Comparing a supplier's invoice with electrical stores, item by item, by catalogue number (מק"ט).
@@ -21,13 +21,14 @@ export function CompareScreen() {
   useEffect(() => { Promise.all([store.listInvoices(), store.listSupplierRules()]).then(([l, r]) => setData({ l, r })).catch(e => { toast(e.message); setData({ l: [], r: {} }); }); }, []); // eslint-disable-line
   return <>
     <header className="top"><div className="bar"><div><h1>השוואת מחירים</h1><p>חשבונית חומרים מול חנויות החשמל, לפי מק"ט</p></div></div></header>
-    <main>{data ? <PriceCompare invoices={data.l} rules={data.r} onAdd={inv => setData(d => ({ ...d, l: [...d.l, inv] }))} /> : <div className="center muted">טוען…</div>}</main>
+    <main>{data ? <PriceCompare invoices={data.l} rules={data.r} onAdd={inv => setData(d => ({ ...d, l: [...d.l, inv] }))}
+      onAmount={(id, amount) => setData(d => ({ ...d, l: d.l.map(x => (x.id === id ? { ...x, amount } : x)) }))} /> : <div className="center muted">טוען…</div>}</main>
   </>;
 }
 
-export default function PriceCompare({ invoices, rules = {}, onAdd }) {
+export default function PriceCompare({ invoices, rules = {}, onAdd, onAmount }) {
   const toast = useToast();
-  const list = useMemo(() => invoices.filter(x => invKindOf(x) === 'expense').sort((a, b) => b.date.localeCompare(a.date)), [invoices]);
+  const list = useMemo(() => [...invoices].sort((a, b) => b.date.localeCompare(a.date)), [invoices]);
   const [invId, setInvId] = useState(() => localStorage.getItem('mor-cmp-inv') || '');
   const [rows, setRows] = useState(null);           // the invoice's items, editable
   const [basis, setBasis] = useState('excl');       // the invoice's item prices: before VAT or including
@@ -85,7 +86,7 @@ export default function PriceCompare({ invoices, rules = {}, onAdd }) {
       <p className="muted small kind-note">בוחרים חשבונית חומרים, והמערכת קוראת את הפריטים לפי מק"ט ומשווה לכל פריט את המחיר בחנויות. נכנסות להשוואה רק חנויות עם מחיר אמיתי, שידוע אם הוא כולל מע"מ או לפני מע"מ.</p>
 
       <div className="cmp-set">
-        <InvoicePicker list={list} rules={rules} chosen={inv} onPick={x => setInvId(x.id)} onAdd={onAdd} />
+        <InvoicePicker list={list} rules={rules} chosen={inv} onPick={x => setInvId(x.id)} onAdd={onAdd} onAmount={onAmount} />
         <fieldset className="plain">
           <legend>אני</legend>
           <div className="seg">
@@ -130,7 +131,7 @@ export default function PriceCompare({ invoices, rules = {}, onAdd }) {
           <StoresEdit stores={stores} setStores={setStores} />
         </details>
       </>}
-      {!list.length && <div className="empty">עוד אין חשבוניות הוצאה להשוואה.</div>}
+      
     </section>
   );
 }
@@ -214,7 +215,7 @@ function StoresEdit({ stores, setStores }) {
 
 // Choosing the invoice: search, folders (one per business, as in the Invoices tab), and a preview before choosing.
 const dmy = d => d.split('-').reverse().join('.');
-function InvoicePicker({ list, rules, chosen, onPick, onAdd }) {
+function InvoicePicker({ list, rules, chosen, onPick, onAdd, onAmount }) {
   const toast = useToast();
   const [open, setOpen] = useState(!chosen), [q, setQ] = useState(''), [folder, setFolder] = useState('');
   const [view, setView] = useState(null);  // { inv, url }
@@ -235,7 +236,25 @@ function InvoicePicker({ list, rules, chosen, onPick, onAdd }) {
     } catch (e) { toast(e.message); setView(null); }
   };
   const close = () => { if (view?.url) URL.revokeObjectURL(view.url); setView(null); };
-  const [up, setUp] = useState(false);
+  const [up, setUp] = useState(false), [more, setMore] = useState(80);
+  const [fixing, setFixing] = useState('');
+  // Every invoice's amount = the total including VAT, read again from its PDF. A total the file states clearly
+  // ("to pay" / "including VAT") replaces the saved one; a vaguer one only fills a missing or impossible amount.
+  const fixAmounts = async () => {
+    const { readInvoicePdf } = await import('../pdf.js');
+    let n = 0, i = 0;
+    for (const x of list) {
+      setFixing(`בודק ${++i} מתוך ${list.length}…`);
+      try {
+        const r = await readInvoicePdf(await store.invoiceBlob(x));
+        const bad = x.amount == null || !(x.amount > 0) || x.amount >= 1e6;
+        if (r.amount && (r.amountSure || bad) && Math.abs(r.amount - (x.amount || 0)) > 0.009) {
+          await store.saveInvoice({ id: x.id, amount: r.amount }); onAmount?.(x.id, r.amount); n++;
+        }
+      } catch { /* a file that can't be read keeps its amount */ }
+    }
+    setFixing(''); toast(n ? `תוקנו ${n} סכומים לסכום הכולל מע"מ` : 'כל הסכומים כבר נכונים');
+  };
   const upload = async e => {
     const f = e.target.files?.[0]; e.target.value = '';
     if (!f) return;
@@ -253,7 +272,7 @@ function InvoicePicker({ list, rules, chosen, onPick, onAdd }) {
   const pick = x => { onPick(x); setOpen(false); close(); setQ(''); };
   const eye = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>;
   return <>
-    <span className="lbl">החשבונית לבדיקה</span>
+    <span className="lbl">החשבונית לבדיקה <span className="muted small">· {list.length} חשבוניות במערכת</span></span>
     {chosen && !open ? (
       <div className="pick-chosen">
         <div><b>{nameOf(chosen)}</b><span className="muted small"> · {dmy(chosen.date)}{chosen.amount ? ` · ${money(chosen.amount)}` : ''}</span></div>
@@ -280,7 +299,7 @@ function InvoicePicker({ list, rules, chosen, onPick, onAdd }) {
           {folders.map(([n, c]) => <button key={n} role="radio" aria-checked={folder === n} className={folder === n ? 'on' : ''} onClick={() => setFolder(folder === n ? '' : n)}>{n} <span className="muted">({c})</span></button>)}
         </div>
         <ul className="pick-list">
-          {shown.slice(0, 60).map(x => (
+          {shown.slice(0, more).map(x => (
             <li key={x.id} className={chosen?.id === x.id ? 'on' : ''}>
               <button className="ghost pick-main" onClick={() => preview(x)}>
                 <b>{nameOf(x)}</b>
@@ -292,7 +311,8 @@ function InvoicePicker({ list, rules, chosen, onPick, onAdd }) {
           ))}
           {!shown.length && <li className="muted small">לא נמצאה חשבונית.</li>}
         </ul>
-        {shown.length > 60 && <p className="muted small">מוצגות 60 הראשונות. אפשר לצמצם בחיפוש או בתיקייה.</p>}
+        {shown.length > more && <button className="ghost small" onClick={() => setMore(more + 200)}>הצגת עוד {Math.min(200, shown.length - more)} מתוך {shown.length - more} נוספות</button>}
+        <button className="ghost small" disabled={!!fixing} onClick={fixAmounts}>{fixing || 'תיקון הסכומים לסכום הכולל מע"מ (לפי הקבצים)'}</button>
         {chosen && <button className="ghost small" onClick={() => setOpen(false)}>ביטול</button>}
       </div>
     )}

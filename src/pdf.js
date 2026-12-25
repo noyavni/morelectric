@@ -32,13 +32,19 @@ export function readInvoiceText(text, { max, min } = {}) {
   let date = null, m;
   while (!date && (m = label.exec(t))) { const near = all.find(x => x.at >= m.index && x.at - m.index < 40); if (near) date = near.k; }
   if (!date && all.length) date = all[0].k;
-  // the total: a money-shaped number (agorot or thousands commas, under ₪10M) after a total label; "to pay" wins, then the last one
+  // the total including VAT: a money-shaped number (agorot or thousands commas, under ₪10M) after a total label.
+  // "to pay" / "including VAT" wins; a total "before VAT" / "without VAT" / a VAT line is never it; otherwise the largest total.
   // (a table header "Total" followed by a catalogue number is not a total)
-  const re = /(סה"כ לתשלום|סה״כ לתשלום|לתשלום|סה"כ|סה״כ|Total)[^\d]{0,15}(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+\.\d{1,2}|\d{1,7})(?![\d,.])/gi;
+  const re = /(סה["״]?כ|סך הכל|סך הכול|לתשלום|Total|Amount due|Grand total)([^\d]{0,22})(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+\.\d{1,2}|\d{1,7})(?![\d,.])/gi;
   const found = []; let x;
-  while ((x = re.exec(t))) { const v = Number(x[2].replace(/,/g, '')); if (v > 0 && v < 1e7) found.push({ v, pay: /תשלום/.test(x[1]) }); }
-  const tot = found.filter(f => f.pay).pop() || found.pop();
-  return { date, amount: tot ? tot.v : null };
+  while ((x = re.exec(t))) {
+    const v = Number(x[3].replace(/,/g, '')), mid = x[2];
+    if (!(v > 0 && v < 1e7)) continue;
+    if (/לפני|ללא|בלי|נטו|before|excl|without|net\b|^\s*מע["״]?מ\s*[\d:]|VAT\s*\d/i.test(mid)) continue;
+    found.push({ v, best: /תשלום|כולל|incl|due|grand/i.test(x[1] + mid) });
+  }
+  const pick = found.filter(f => f.best), tot = pick.length ? pick[pick.length - 1] : found.sort((a, b) => b.v - a.v)[0];
+  return { date, amount: tot ? tot.v : null, amountSure: !!pick.length };
 }
 export async function readInvoicePdf(blob, bounds) {
   const { getDocument } = await pdfjs();
