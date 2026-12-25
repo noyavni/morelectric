@@ -45,6 +45,45 @@ export async function readInvoicePdf(blob, bounds) {
   return { ...readInvoiceText(text, bounds), logos, text: text.replace(/\s+/g, ' ').trim().slice(0, 6000) };
 }
 
+// ---------- Item lines (for the price comparison) ----------
+// Rows of the invoice's table: the text pieces are grouped by their height on the page, then each row is read for a
+// catalogue number (מק"ט), a description, a quantity, a unit price and a line total (quantity × unit ≈ total).
+export async function readInvoiceLines(blob) {
+  const { getDocument } = await pdfjs();
+  const doc = await getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+  const rows = [];
+  for (let i = 1; i <= Math.min(doc.numPages, 4); i++) {
+    const items = (await (await doc.getPage(i)).getTextContent()).items.filter(x => x.str.trim());
+    const byY = new Map();
+    for (const it of items) { const y = Math.round(it.transform[5] / 3) * 3 + i * 10000; byY.set(y, [...(byY.get(y) || []), it]); }
+    [...byY.entries()].sort((a, b) => (Math.floor(a[0] / 10000) - Math.floor(b[0] / 10000)) || b[0] - a[0])  // page by page, top to bottom
+      .forEach(([, its]) => rows.push(its.sort((a, b) => a.transform[4] - b.transform[4]).map(x => x.str.trim()).join('  ')));
+  }
+  return rows.map(parseItemRow).filter(Boolean);
+}
+const NUM = /^-?\d{1,3}(?:,\d{3})*(?:\.\d{1,3})?$|^-?\d+(?:\.\d{1,3})?$/;
+export function parseItemRow(row) {
+  const toks = row.replace(/[₪]/g, ' ').split(/\s+/).filter(Boolean);
+  const nums = toks.map((t, i) => ({ t, i, v: NUM.test(t) ? Number(t.replace(/,/g, '')) : NaN })).filter(x => !isNaN(x.v));
+  // quantity × unit price ≈ line total (up to 25% off for a discount on the line)
+  let best = null;
+  for (const q of nums) for (const u of nums) for (const t of nums) {
+    if (q.i === u.i || u.i === t.i || q.i === t.i || q.v <= 0 || q.v > 10000 || u.v <= 0 || t.v <= 0) continue;
+    if (!/\./.test(u.t) && !/\./.test(t.t) && u.v < 1000) continue;  // money has agorot
+    const r = t.v / (q.v * u.v);
+    if (r > 1.005 || r < 0.75) continue;
+    const score = Math.abs(1 - r) + (Number.isInteger(q.v) ? 0 : 0.2);
+    if (!best || score < best.score) best = { q, u, t, score };
+  }
+  if (!best) return null;
+  const used = new Set([best.q.i, best.u.i, best.t.i]);
+  // a catalogue number: letters and digits with at least 5 digits in a row, not one of the money numbers
+  const skuTok = toks.find((t, i) => !used.has(i) && /\d{3,}/.test(t) && t.length >= 5 && !/\.\d{2}$/.test(t) && /^[A-Za-z0-9][A-Za-z0-9\-./+]{3,24}$/.test(t));
+  const desc = toks.filter((t, i) => !used.has(i) && t !== skuTok && !(NUM.test(t) && !/[A-Za-zא-ת]/.test(t))).join(' ').replace(/\s{2,}/g, ' ').trim();
+  if (!desc && !skuTok) return null;
+  return { sku: skuTok || '', desc: desc.slice(0, 120), qty: best.q.v, unit: best.u.v, total: best.t.v };
+}
+
 // ---------- Logos ----------
 // A logo is an image inside the PDF. Each image on the first page gets a fingerprint (a 64-bit difference hash):
 // the same logo gives the same or a very close fingerprint on every invoice of that business, whatever its size.

@@ -4,6 +4,7 @@ import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
 import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo, isVagueSupplier, guessOwnerTaxId, ownerIdsOf, readBill, isBrand, usageText, companyDomain, nameFromDomain, energyByAmount, BRAND_IDS, recurringBills } from '../util.js';
+import PriceCompare from './PriceCompare.jsx';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -157,7 +158,9 @@ export default function Invoices({ profile }) {
           <button role="tab" aria-selected={kind === 'expense'} className={kind === 'expense' ? 'on' : ''} onClick={() => { setKind('expense'); setOpen(null); setOpenGroup(null); }}>הוצאות <span className="muted">({nExpense})</span></button>
           <button role="tab" aria-selected={kind === 'income'} className={kind === 'income' ? 'on' : ''} onClick={() => { setKind('income'); setOpen(null); setOpenGroup(null); }}>הכנסות <span className="muted">({nIncome})</span></button>
           {(nOther > 0 || kind === 'other') && <button role="tab" aria-selected={kind === 'other'} className={kind === 'other' ? 'on' : ''} onClick={() => { setKind('other'); setOpen(null); setOpenGroup(null); }}>לא חשבוניות <span className="muted">({nOther})</span></button>}
+          <button role="tab" aria-selected={kind === 'compare'} className={kind === 'compare' ? 'on' : ''} onClick={() => { setKind('compare'); setOpen(null); setOpenGroup(null); }}>השוואת מחירים</button>
         </div>}
+        {kind === 'compare' ? <PriceCompare invoices={raw} /> : <>
         {raw.length > 0 && <div className="search" role="search">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
           <input id="inv-q" type="search" placeholder="חיפוש: עסק, סכום, תאריך, ח.פ, נושא…" value={q} onChange={e => setQ(e.target.value)} aria-label="חיפוש בחשבוניות" />
@@ -284,6 +287,7 @@ export default function Invoices({ profile }) {
             </section>
           );
         })}
+        </>}
         </>}
       </main>
       <Sheet open={!!view} onClose={closeView} label="חשבונית">

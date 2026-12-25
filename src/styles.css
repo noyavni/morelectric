@@ -399,3 +399,41 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .face-offer-box p{margin:0}
 .face-offer-box .pri{min-height:54px;font-size:17px;margin-top:8px}
 .face-offer-box .pri svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* price comparison */
+.kind-tabs{flex-wrap:wrap}
+.cmp-set{display:grid;gap:4px;margin-bottom:12px}
+.cmp-set select{margin:0}
+.cmp-sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0 8px}
+.cmp-sum div{display:grid;gap:0;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:var(--shadow)}
+.cmp-sum b{font-size:clamp(17px,4.6vw,24px);font-weight:800;font-variant-numeric:tabular-nums;line-height:1.2}
+.cmp-sum small{color:var(--mute);font-size:12.5px}
+.cmp-sum .hit{border-color:color-mix(in srgb,var(--green) 55%,transparent);background:color-mix(in srgb,var(--green) 7%,var(--surface))}
+.cmp-sum .hit b{color:var(--green)}
+.cmp-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.cmp-item{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:var(--shadow)}
+.cmp-item.hit{border-inline-start:4px solid var(--green)}
+.cmp-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.cmp-head button{min-height:36px;min-width:36px;padding:0}
+.cmp-edit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;margin:8px 0}
+.cmp-edit label{margin:0;font-size:13.5px}.cmp-edit input{margin-top:2px}
+.cmp-edit button{grid-column:1/-1;justify-self:start}
+.cmp-bars{display:grid;gap:4px;margin:8px 0 4px}
+.cmp-row{display:grid;grid-template-columns:minmax(0,7em) auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:6px 10px;border-radius:10px;background:var(--surface-2)}
+.cmp-row b{font-variant-numeric:tabular-nums}
+.cmp-row.mine{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.cmp-row.best{background:color-mix(in srgb,var(--green) 12%,var(--surface));color:var(--ink)}
+.cmp-row.best b{color:var(--green)}
+.cmp-row button{min-height:32px;min-width:32px;padding:0}
+.cmp-row a{color:var(--copper)}
+.cmp-save{margin:4px 0;color:var(--green);font-weight:600;font-size:14.5px}
+.cmp-add{margin-top:6px;border-top:1px dashed var(--line);padding-top:6px}
+.cmp-add .btn.small{min-height:38px;font-size:14px}
+.cmp-form{display:grid;gap:2px}
+.cmp-form label{margin:8px 0 2px}
+.cmp-stores{margin-top:14px}
+.cmp-stores summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.cmp-store-list{list-style:none;padding:0;margin:0 0 8px;display:grid;gap:4px}
+.cmp-store-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:4px 0}
+.cmp-stores form input{flex:1;margin:0}
+@media(max-width:480px){.cmp-row{grid-template-columns:minmax(0,1fr) auto auto}.cmp-row .muted{grid-column:1/-1;grid-row:2}}
