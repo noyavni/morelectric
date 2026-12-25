@@ -42,13 +42,33 @@ export function specsOf(text: string) {
 export const modelsOf = (s: string) => [...new Set(up(s).split(/[\s,;()|"'/]+/).filter(w => /^[A-Z]{1,4}\d{2,}[A-Z0-9]*$/.test(w) && !/^[BCD]\d{1,3}A?$/.test(w) && !/^IP\d\d$/.test(w)))];
 const words = (s: string) => new Set(up(s).split(/[^A-Zא-ת0-9.]+/).filter(w => w.length > 2 && !/^\d/.test(w)));
 
+// No ratings to compare (a tool, an accessory): nearly all of the name's words, and every number in it, must be in the title.
+function byWords(desc: string, title: string): 'similar' | '' {
+  const clean = nameOf(desc), a = [...words(clean)], b = words(title), hit = a.filter(x => b.has(x) || b.has('ה' + x)).length;
+  const nums = (s: string): string[] => up(s).match(/\d+(?:\.\d+)?/g) || [], have = new Set(nums(title));
+  return a.length >= 2 && hit >= 2 && hit / a.length >= 0.6 && nums(clean).every(n => have.has(n)) ? 'similar' : '';
+}
+
+// The product's name as written on the invoice, without catalogue numbers and signs.
+export const nameOf = (desc: string) => String(desc || '').split(/[\s*;|]+/).filter(w => w && !/\d{5,}/.test(w) && !/^[-–.,:/\\]+$/.test(w)).join(' ').trim();
+// The same product in the words stores use: "ממ"ט 1C16A 6KA" → "חצי אוטומט 1X16A C 6KA".
+export function storeName(desc: string) {
+  const { kind, o } = specsOf(desc);
+  if ((kind !== 'breaker' && kind !== 'rcd') || !o.amps) return '';
+  return [kind === 'rcd' ? 'ממסר פחת' : 'חצי אוטומט', `${o.poles || '1'}X${o.amps}A`, o.curve || '', o.ka ? `${o.ka}KA` : '', o.ma ? `${o.ma}mA` : '', o.n ? '+N' : ''].filter(Boolean).join(' ');
+}
+
 export function fits(item: { codes: string[]; desc: string }, p: { title: string; text?: string }): 'exact' | 'similar' | '' {
   if (/לבחירה/.test(p.title)) return '';                       // a page of many variants: its price isn't this item's
-  if (item.codes.some(c => hasCode(`${p.title} ${p.text || ''}`, c))) return 'exact';
+  if (item.codes.some(c => hasCode(p.title, c))) return 'exact';
   const a = specsOf(item.desc), b = specsOf(p.title);
+  const clash = Object.keys(a.o).some(k => b.o[k] && a.o[k] !== b.o[k]) || !!(a.kind && b.kind && a.kind !== b.kind);
+  if (!clash && item.codes.some(c => hasCode(p.text || '', c))) return 'exact';  // the page's text may mention other items too
+  if (!a.kind) return byWords(item.desc, p.title);
   if (!a.kind || a.kind !== b.kind || (a.o.n || '') !== (b.o.n || '')) return '';
   const main = ['amps', 'size', 'watt', 'mm'].filter(k => a.o[k]);
-  if (!main.length || main.some(k => a.o[k] !== b.o[k])) return '';
+  if (!main.length) return byWords(item.desc, p.title);
+  if (main.some(k => a.o[k] !== b.o[k])) return '';
   for (const k of ['poles', 'curve', 'ka', 'ma']) if (a.o[k] && b.o[k] && a.o[k] !== b.o[k]) return '';
   if (modelsOf(item.desc).some(m => hasCode(p.title, m) || up(p.title).split(/\s+/).includes(m))) return 'exact';
   if (a.kind !== 'breaker' && a.kind !== 'rcd') { const w = words(p.title); if (![...words(item.desc)].some(x => w.has(x))) return ''; }

@@ -3,7 +3,7 @@
 // A price is returned only when it is above 0 and the page says whether it includes VAT (no "call for price", no guessing).
 // Nothing is saved here: the app shows the results and saves them under the owner's account.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { fits, modelsOf } from './match.ts';
+import { fits, nameOf, storeName } from './match.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -119,14 +119,14 @@ async function readProduct(url: string, sku: string, d: { store: string; domain:
 }
 
 // Finding the item's page through an outside search engine (Tavily, free monthly quota; key in the TAVILY_API_KEY secret):
-// by catalogue number, then by model, then by name. The store's own search is not used; only the product page is opened,
+// by the product's name, then the name in the store's words, then the catalogue number. The store's own search is not used; only the product page is opened,
 // and only if the store's rules allow it. The search engine gets the item's number and description, nothing else.
 type Found = Hit & { match: 'exact' | 'similar' };
 async function webFind(d: { store: string; domain: string }, codes: string[], desc: string): Promise<Found | Miss> {
   const apiKey = Deno.env.get('TAVILY_API_KEY');
   if (!apiKey) return { ...d, why: 'צריך להגדיר את מפתח החיפוש החינמי (TAVILY_API_KEY) ב-Supabase' };
-  const host = d.domain.replace(/^www\./, ''), name = desc.replace(/\s+/g, ' ').trim(), models = modelsOf(desc);
-  const queries = [...new Set([codes[codes.length > 1 ? 1 : 0], models[0] ? `${models[0]} ${name}` : '', name].filter(q => q && q.length >= 4))].slice(0, 3);
+  const host = d.domain.replace(/^www\./, '');
+  const queries = [...new Set([nameOf(desc), storeName(desc), codes[codes.length > 1 ? 1 : 0]].filter(q => q && q.length >= 4))];
   let similar: Found | null = null, priceless = false;
   const seen = new Set<string>();
   for (const query of queries) {
@@ -139,6 +139,7 @@ async function webFind(d: { store: string; domain: string }, codes: string[], de
       if (r.status === 429 || r.status === 432 || r.status === 433) return similar || { ...d, why: 'נגמרה מכסת החיפוש החינמית, אפשר לנסות שוב מאוחר יותר' };
       if (!r.ok) continue;
       list = (await r.json())?.results || [];
+      for (const x of list.slice(0, 5)) note(`· ${String(x.title || x.url).slice(0, 70)}`, fits({ codes, desc }, { title: String(x.title || ''), text: String(x.content || '') }) || 'לא מתאים');
     } catch (e) { note(`חיפוש: ${query}`, String((e as Error)?.name || e).slice(0, 40)); continue; }
     const cand = list.flatMap(x => {
       let u: URL; try { u = new URL(x.url); } catch { return []; }
