@@ -709,3 +709,23 @@ export async function deletePrice(id) {
   if (!sb) { local.prices = (local.prices || []).filter(x => x.id !== id); saveLocal(); return; }
   const { error } = await sb.from('price_points').delete().eq('id', id); if (error) throw error;
 }
+// Searching the stores' sites automatically (the "prices" server function). Returns { found, missed } for one item.
+export async function searchPrices(sku, desc, stores) {
+  if (!sb) {  // demo: a believable answer, without going online
+    await new Promise(r => setTimeout(r, 500));
+    const k = skuKey(sku), seed = [...k].reduce((t, c) => t + c.charCodeAt(0), 0);
+    const found = [], missed = [];
+    stores.forEach(([store, domain], i) => {
+      if ((seed + i) % 3 === 2) { missed.push({ store, domain, why: 'לא נמצא באתר' }); return; }
+      const base = 8 + (seed % 90) + i * 3.4, vat = i % 2 ? 'excl' : 'incl';
+      found.push({ store, domain, title: desc || k, price: +(vat === 'incl' ? base * 1.18 : base).toFixed(2), vat, url: `https://${domain}/` });
+    });
+    return { found, missed };
+  }
+  const { data, error } = await sb.functions.invoke('prices', { body: { sku, desc, stores } });
+  if (error) {
+    let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch { /* plain error */ }
+    throw new Error(/not found|404|Failed to send/i.test(msg) ? 'פונקציית החיפוש עוד לא הועלתה ל-Supabase' : msg);
+  }
+  return data;
+}

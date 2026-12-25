@@ -455,3 +455,6 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .pv-pages .center{min-height:200px;display:grid;place-items:center}
 .pick-up{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px}
 .pick-up svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.cmp-auto{width:100%;margin:12px 0 2px;min-height:50px}
+.cmp-missed{margin:2px 0 4px;font-size:12.5px}
+.cmp-item .linklike+.linklike{margin-inline-start:14px}
