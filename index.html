@@ -20,7 +20,7 @@
 #splash.out{opacity:0;visibility:hidden}
 #splash svg{width:84px;height:84px;border-radius:20px;box-shadow:0 10px 30px -12px rgba(16,20,28,.35)}
 #splash .track{width:min(220px,56vw);height:4px;border-radius:4px;background:rgba(23,26,31,.1);overflow:hidden}
-#splash .fill{height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,#e0955a,#b0612a);transition:width .6s cubic-bezier(.2,.7,.2,1)}
+#splash .fill{height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,#e0955a,#b0612a)}
 @media(prefers-color-scheme:dark){#splash{background:#0e1014}#splash .track{background:rgba(255,255,255,.12)}}
 @media(prefers-reduced-motion:reduce){#splash,#splash .fill{transition:none}}
 </style>
@@ -33,17 +33,23 @@
   <div class="track"><div class="fill"></div></div>
 </div>
 <script>
-// splash(p): moves the line to p percent; while waiting it creeps on slowly; splash(100) fills it and fades out
+// splash(p): how far loading really got (0-100). The line fills evenly over at least 2.6 seconds, never ahead of
+// real progress; once both are full it fades out. Never stays more than 15 seconds.
 (function () {
-  var el = document.getElementById('splash'), fill = el.querySelector('.fill'), at = 0, done = false;
-  function set(p) { at = Math.max(at, Math.min(100, p)); fill.style.width = at + '%'; el.setAttribute('aria-valuenow', Math.round(at)); }
-  var creep = setInterval(function () { if (at < 90) set(at + (90 - at) * 0.06); }, 250);
-  window.splash = function (p) {
-    if (done) return; set(p);
-    if (p >= 100) { done = true; clearInterval(creep); setTimeout(function () { el.classList.add('out'); setTimeout(function () { el.remove(); }, 400); }, 380); }
-  };
-  setTimeout(function () { set(12); }, 30);
-  setTimeout(function () { window.splash(100); }, 15000);  // never stay stuck
+  var el = document.getElementById('splash'), fill = el.querySelector('.fill'), real = 12, t0 = Date.now(), MIN = 2600, end = false;
+  fill.style.transition = 'none';
+  function frame() {
+    var t = Math.min(1, (Date.now() - t0) / MIN), eased = 1 - Math.pow(1 - t, 2);   // gentle slow-down near the end
+    var soft = 90 * (1 - Math.exp(-(Date.now() - t0) / 3500));                       // keeps moving on a slow network
+    var cap = real >= 100 ? 100 : Math.max(Math.min(real, 95), soft);
+    var w = Math.min(eased * 100, cap);
+    fill.style.width = w + '%'; el.setAttribute('aria-valuenow', Math.round(w));
+    if (w >= 100 && !end) { end = true; setTimeout(function () { el.classList.add('out'); setTimeout(function () { el.remove(); }, 400); }, 250); return; }
+    if (!end) requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  window.splash = function (p) { real = Math.max(real, Math.min(100, p)); };
+  setTimeout(function () { real = 100; t0 = Math.min(t0, Date.now() - MIN); }, 15000);
 })();
 </script>
 <div id="root"></div>
