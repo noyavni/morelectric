@@ -58,6 +58,10 @@ function DiscWarn({ d }) {
   return <p className={`disc-warn${diff <= -DISC_STEP ? ' worse' : ''}`}><b aria-hidden="true">⚠</b> <span>{Math.abs(diff) < DISC_STEP ? `ההנחה השתנתה בין החודשים (${Math.min(...all)}% עד ${Math.max(...all)}%)`
     : <>ההנחה {diff < 0 ? 'ירדה' : 'עלתה'} מ-<b>{d.first}%</b> ל-<b>{d.last}%</b></>}</span></p>;
 }
+// The biggest price change in percent first, up or down (the number on the item's badge); then the widest gap between
+// prices. Items with one purchase, or with an unconfirmed price, come last.
+const rank = i => (i.offers.length < 2 || i.check ? -1 : Math.round(Math.abs(i.change) * 1000));
+const byChange = (a, b) => rank(b) - rank(a) || (rank(a) < 0 ? 0 : b.max / b.min - a.max / a.min) || b.offers.length - a.offers.length || a.desc.localeCompare(b.desc, 'he');
 export function matchItems(invoices, data) {
   const groups = new Map(), copies = copiesOf(invoices, data);
   for (const inv of invoices) {
@@ -83,7 +87,7 @@ export function matchItems(invoices, data) {
     const check = offers.length < 2 || all.every(r => r.ok) ? '' : all.some(r => !r.sure && !r.ok) ? 'לא ברור מה הכמות ומה המחיר באחת החשבוניות'
       : units.size > 1 ? `יחידות שונות: ${[...units].join(' / ')}` : max / min > FAR ? 'הפרש חריג במחיר. אולי יחידת מידה או אריזה שונה' : '';
     return { ...g, words: flat(`${[...names].join(' ')} ${g.sku}`), offers, disc: discounts(offers), min, max, from, to, check, extra: check ? 0 : offers.reduce((t, o) => t + (o.price - min) * o.qty, 0), change: (from === to ? ps[0] / ps[ps.length - 1] : avg(to) / avg(from)) - 1 };
-  }).sort((a, b) => b.extra - a.extra || b.offers.length - a.offers.length || a.desc.localeCompare(b.desc, 'he'));
+  }).sort(byChange);
 }
 
 export function CompareScreen() {
@@ -200,7 +204,7 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
             {i.extra > MIN_DIFF && <p className="cmp-save">הפרש של {money(r2(i.max - i.min))} ליחידה · שילמת {money(r2(i.extra))} יותר מול המחיר הזול</p>}
             {i.check && <button className="small" onClick={() => confirm(i)}>בדקתי, המחירים נכונים</button>}
           </li>; })}</ol>
-        <p className="muted small">ההשוואה היא לפי המחיר ליחידה אחרי הנחה, לפני מע"מ. החץ בכל שורה הוא מול הקנייה הקודמת. לחיצה על שורה פותחת את החשבונית ומסמנת בה את הפריט.</p>
+        <p className="muted small">הפריטים מסודרים מההפרש הגדול באחוזים לקטן, בעלייה או בירידה. ההשוואה היא לפי המחיר ליחידה אחרי הנחה, לפני מע"מ. החץ בכל שורה הוא מול הקנייה הקודמת. לחיצה על שורה פותחת את החשבונית ומסמנת בה את הפריט.</p>
       </>}
       </div>
       <History item={item} hidden={!!view} list={list} nameOf={nameOf} data={data} read={read} open={inv => setView({ inv, key: item.key })} close={() => setItem(null)} />
@@ -224,7 +228,7 @@ function FindItem({ q, list, nameOf, chosen, data, read, open }) {
     const by = new Map(); from.forEach(x => by.set(nameOf(x), [...(by.get(nameOf(x)) || []), x]));
     return [...by].flatMap(([name, xs]) => matchItems(xs, data).map(i => ({ ...i, name })));
   }, [from, data, nameOf]);
-  const ws = wordsIn(q), hits = items.filter(i => ws.every(w => i.words.includes(w))).sort((a, b) => b.offers.length - a.offers.length || a.desc.localeCompare(b.desc, 'he'));
+  const ws = wordsIn(q), hits = items.filter(i => ws.every(w => i.words.includes(w))).sort(byChange);
   return <>
     <p className="muted small" aria-live="polite">{hits.length === 1 ? 'נמצא פריט אחד' : `נמצאו ${hits.length} פריטים`}{left ? ` · קורא עוד ${left} חשבוניות…` : ''}</p>
     {!hits.length && !left && <p className="muted">לא נמצא. אפשר לנסות מילה אחת מהשם, למשל "כבל", או חלק מהמק"ט.</p>}
