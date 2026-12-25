@@ -472,3 +472,4 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .inv-main{min-width:0;overflow-wrap:anywhere}
 .balance{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:6px 14px;margin:12px 0;box-shadow:var(--shadow)}.balance p{margin:0 0 8px}.balance>label{margin:4px 0 8px}
 .balance-row{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:8px 0;min-height:56px;text-align:start}.balance-row>span{display:grid}.balance-sum{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.year-report{border-top:1px solid var(--line);padding:12px 0;display:grid;gap:6px}.year-report label{margin:0;font-size:14px}.year-report p{margin:0}

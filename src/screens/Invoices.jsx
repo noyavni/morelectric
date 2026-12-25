@@ -3,6 +3,7 @@ import { zipSync } from 'fflate';
 import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
+import { yearReport, reportCsv, reportPdf } from '../report.js';
 import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo, isVagueSupplier, guessOwnerTaxId, ownerIdsOf, readBill, isBrand, usageText, companyDomain, nameFromDomain, energyByAmount, BRAND_IDS, recurringBills } from '../util.js';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
@@ -198,7 +199,7 @@ export default function Invoices({ profile }) {
         </div>}
         {kind === 'income' && <p className="muted small kind-note">מסמכים שהפקת בחשבונית ירוקה (מורנינג) ועותק שלהם הגיע למייל. הם לא נכללים בהוצאות. ספק ששולח לך דרך חשבונית ירוקה מגיע לכאן גם הוא: פותחים ✎ ומעבירים להוצאות.</p>}
         {kind === 'income' && !list.length && <div className="empty">עוד אין כאן מסמכים מחשבונית ירוקה.</div>}
-        {kind === 'expense' && <StoreBalance store={follow} pay={pay} show={show} choose={choose} />}
+        {kind === 'expense' && <StoreBalance store={follow} pay={pay} show={show} choose={choose} owner={profile?.name} />}
         {raw.length > 0 && <OwnerNumber list={raw} rules={rules} onDone={load} />}
         {raw.length > 0 && <Recurring list={raw} />}
         {raw.length > 0 && <div className="row-gap" style={{ margin: '0 0 8px', alignItems: 'center' }}>
@@ -315,9 +316,9 @@ export default function Invoices({ profile }) {
 const Head = ({ n }) => <header className="top"><div className="bar"><div><h1>חשבוניות</h1><p>{n ? (n === 1 ? 'חשבונית אחת החודש' : `${n} חשבוניות החודש`) : 'נאספות מהמייל ונשלחות לרואה החשבון כל חודש'}</p></div></div></header>;
 
 // Paid or not: one tap marks it, another tap takes it back. Shown on the invoices of the store being followed.
-function PaidBtn({ inv, pay }) {
+function PaidBtn({ inv, pay, day }) {
   const on = !!inv.paidAt;
-  return <button className={`paid-btn${on ? ' on' : ''}`} aria-pressed={on} onClick={() => pay([inv], on ? null : today())}
+  return <button className={`paid-btn${on ? ' on' : ''}`} aria-pressed={on} onClick={() => pay([inv], on ? null : day || today())}
     aria-label={on ? `שולם ב-${shortDate(inv.paidAt)}. ביטול הסימון` : 'לא שולם. סימון כשולם'}>{on ? '✓ שולם' : 'לא שולם'}</button>;
 }
 
@@ -335,8 +336,8 @@ export function followed(list, rules) {
 const isCredit = x => /זיכוי|credit note/i.test(`${x.subject || ''} ${x.fileName || ''}`);
 const owedOf = x => (isCredit(x) ? -Math.abs(x.amount || 0) : x.amount || 0);
 const owed = xs => xs.reduce((t, x) => t + owedOf(x), 0);
-function StoreBalance({ store: { name, all, items }, pay, show, choose }) {
-  const [open, setOpen] = useState(false), [until, setUntil] = useState(''), [paidToo, setPaidToo] = useState(false);
+function StoreBalance({ store: { name, all, items }, pay, show, choose, owner }) {
+  const [open, setOpen] = useState(false), [until, setUntil] = useState(''), [paidToo, setPaidToo] = useState(false), [day, setDay] = useState(today());
   if (!all.length) return null;
   const due = items.filter(x => !x.paidAt), noAmount = due.filter(x => x.amount == null).length, shown = paidToo ? items : due;
   const months = [...new Set(due.map(x => x.date.slice(0, 7)))], upTo = months.includes(until) ? until : months[months.length - 1];
@@ -348,17 +349,49 @@ function StoreBalance({ store: { name, all, items }, pay, show, choose }) {
       </button>
       {open && <>
         <label>החנות<select value={name} onChange={e => choose(e.target.value)}>{!name && <option value="">בחירה</option>}{all.map(n => <option key={n} value={n}>{n}</option>)}</select></label>
+        {due.length > 0 && <label>תאריך התשלום לסימון<input type="date" value={day} max={today()} onChange={e => setDay(e.target.value && e.target.value <= today() ? e.target.value : today())} /></label>}
         <ul className="inv-list">{shown.map(x => <li key={x.id}>
-          <button className="ghost inv-main" onClick={() => show(x)}><b>{shortDate(x.date)}{isCredit(x) ? ' · זיכוי' : ''}</b><span className="muted small">{x.amount == null ? 'בלי סכום' : money(owedOf(x))}{x.subject ? ` · ${x.subject}` : ''}</span></button>
-          <PaidBtn inv={x} pay={pay} /></li>)}</ul>
+          <button className="ghost inv-main" onClick={() => show(x)}><b>{shortDate(x.date)}{isCredit(x) ? ' · זיכוי' : ''}</b><span className="muted small">{x.amount == null ? 'בלי סכום' : money(owedOf(x))}{x.paidAt ? ` · שולם ${shortDate(x.paidAt)}` : ''}{x.subject ? ` · ${x.subject}` : ''}</span></button>
+          <PaidBtn inv={x} pay={pay} day={day} /></li>)}</ul>
         {items.length > due.length && <button className="linklike small" onClick={() => setPaidToo(!paidToo)}>{paidToo ? 'הסתרת חשבוניות ששולמו' : `הצגת ${items.length - due.length} ששולמו`}</button>}
         {due.length > 1 && <div className="pay-until">
           <label>שולמו עד סוף<select value={upTo} onChange={e => setUntil(e.target.value)}>{months.map(m => <option key={m} value={m}>{monthName(m)}</option>)}</select></label>
-          <button className="pri" onClick={() => pay(part, today())}>סימון {part.length === 1 ? 'חשבונית אחת' : `${part.length} חשבוניות`} כשולמו ({money(owed(part))})</button>
+          <button className="pri" onClick={() => pay(part, day)}>סימון {part.length === 1 ? 'חשבונית אחת' : `${part.length} חשבוניות`} כשולמו ({money(owed(part))})</button>
         </div>}
+        <YearReport name={name} items={items} owner={owner} />
       </>}
       {noAmount > 0 && <p className="muted small">{noAmount === 1 ? 'חשבונית אחת בלי סכום לא נכללת ביתרה.' : `${noAmount} חשבוניות בלי סכום לא נכללות ביתרה.`} אפשר להוסיף סכום ב-✎.</p>}
     </section>
+  );
+}
+
+// The yearly report of the payments made to the followed store: PDF to share or save, or a file for Excel.
+function YearReport({ name, items, owner }) {
+  const toast = useToast();
+  const years = [...new Set([today().slice(0, 4), ...items.filter(x => x.paidAt).map(x => x.paidAt.slice(0, 4))])].sort().reverse();
+  const [pick, setPick] = useState(''), [busy, setBusy] = useState(false);
+  const year = years.includes(pick) ? pick : years[0], r = yearReport(items.map(x => ({ ...x, owed: owedOf(x) })), year);
+  const send = async kind => {
+    setBusy(true);
+    try {
+      const blob = kind === 'csv' ? reportCsv(r, name) : await reportPdf(r, name, owner, today());
+      const file = new File([blob], `תשלומים ${safe(name)} ${year}.${kind}`, { type: blob.type.split(';')[0] });
+      if (framed) { toast('בהדגמה בתוך Claude אי אפשר להוריד קבצים. באתר עצמו הדוח יישמר או ישותף.'); setBusy(false); return; }
+      // on a phone: the share sheet (save, WhatsApp, email); on a computer: a download
+      if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+        try { await navigator.share({ files: [file] }); setBusy(false); return; } catch (e) { if (e.name === 'AbortError') { setBusy(false); return; } }
+      }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('הדוח ירד');
+    } catch (e) { toast(e.message || 'הפקת הדוח נכשלה'); }
+    setBusy(false);
+  };
+  return (
+    <div className="year-report">
+      <b>דוח תשלומים שנתי</b>
+      <label>שנת התשלום<select value={year} onChange={e => setPick(e.target.value)}>{years.map(y => <option key={y} value={y}>{y}</option>)}</select></label>
+      <p className="small">{r.paid.length ? <>{r.paid.length === 1 ? 'חשבונית אחת שולמה' : `${r.paid.length} חשבוניות שולמו`} · <b>{money(r.total)}</b></> : `עוד לא סומנו תשלומים ב-${year}.`}</p>
+      {r.paid.length > 0 && <div className="row-gap"><button className="pri" disabled={busy} onClick={() => send('pdf')}>{busy ? 'מכין…' : 'דוח PDF'}</button><button disabled={busy} onClick={() => send('csv')}>קובץ לאקסל</button></div>}
+    </div>
   );
 }
 
