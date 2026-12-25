@@ -127,13 +127,18 @@ function FaceOffer() {
     setBusy(false);
   };
   return (
-    <div className="face-offer" role="dialog" aria-label={`כניסה עם ${lock.lockName}`}>
-      <b>להיכנס מעכשיו עם {lock.lockName}?</b>
-      <span className="muted small">בלי מייל וסיסמה. הזיהוי נעשה בטלפון.</span>
-      {err && <span className="err small">{err}</span>}
-      <div className="row-gap" style={{ marginTop: 6 }}>
-        <button className="pri" disabled={busy} onClick={on}>{busy ? 'מזהה…' : 'הפעלה'}</button>
-        <button className="ghost" onClick={close}>לא עכשיו</button>
+    <div className="face-offer" role="dialog" aria-modal="true" aria-label={`כניסה עם ${lock.lockName}`}>
+      <div className="face-offer-box">
+        <LogoMark size={72} />
+        <h2>צעד אחרון: כניסה עם {lock.lockName}</h2>
+        <p className="muted">לחיצה אחת, והטלפון שומר מפתח כניסה. מהפעם הבאה {lock.lockName} יהיה ברירת המחדל, בלי מייל וסיסמה.</p>
+        <button className="pri wide" disabled={busy} onClick={on}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 15.5a3.5 3.5 0 0 0 5 0"/></svg>
+          {busy ? 'מזהה…' : `הפעלת ${lock.lockName}`}
+        </button>
+        {err && <p className="err small">{err}</p>}
+        <p className="muted small">אם האייפון שואל "לשמור מפתח גישה?", מאשרים.</p>
+        <button className="ghost small" onClick={close}>לא עכשיו</button>
       </div>
     </div>
   );

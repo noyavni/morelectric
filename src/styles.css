@@ -393,4 +393,9 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .or{display:flex;align-items:center;gap:10px;margin:14px 0 0;color:var(--mute);font-size:14px}.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
 .face-only{display:grid;gap:10px;margin-top:28px}
 .face-only .faceid{min-height:60px;font-size:18px}
-.face-offer{display:grid;gap:2px;max-width:1100px;margin:12px auto 0;width:calc(100% - 2*max(16px,4vw));padding:14px 16px;border-radius:16px;background:var(--surface);border:1px solid color-mix(in srgb,var(--copper) 45%,transparent);box-shadow:var(--shadow)}
+.face-offer{position:fixed;inset:0;z-index:30;display:grid;place-items:center;padding:24px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px)}
+.face-offer-box{max-width:400px;width:100%;display:grid;justify-items:center;gap:10px;text-align:center;background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:28px 22px;box-shadow:var(--shadow-lift)}
+.face-offer-box h2{font-size:22px;margin-top:6px}
+.face-offer-box p{margin:0}
+.face-offer-box .pri{min-height:54px;font-size:17px;margin-top:8px}
+.face-offer-box .pri svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
