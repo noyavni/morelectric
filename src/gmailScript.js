@@ -5,7 +5,7 @@
 // with the owner's private key. Once a day; the first run takes everything from January of the chosen year, and continues
 // on its own every 10 minutes until it is done. When new invoices came in (or something failed) it emails the owner a summary.
 
-export const GMAIL_QUERY = 'has:attachment filename:pdf (חשבונית OR "חשבונית מס" OR "חשבונית זיכוי" OR קבלה OR חשבון OR "חשבון חשמל" OR "חשבון מים" OR "דרישת תשלום" OR invoice OR receipt OR bill OR from:iec.co.il OR from:mei-sharon.co.il) -subject:"הצעת מחיר" -subject:"תעודת משלוח" -subject:"דוח הכנסות"';
+export const GMAIL_QUERY = 'has:attachment filename:pdf (חשבונית OR "חשבונית מס" OR "חשבונית זיכוי" OR קבלה OR חשבון OR "חשבון חשמל" OR "חשבון מים" OR "דרישת תשלום" OR invoice OR receipt OR bill OR ארנונה OR עירייה OR עיריית OR "מועצה מקומית" OR "מועצה אזורית" OR "שובר תשלום" OR שובר OR "תאגיד מים" OR "תאגיד המים" OR "חשבון תקופתי" OR "צריכת מים" OR from:iec.co.il OR from:mei-sharon.co.il) -subject:"הצעת מחיר" -subject:"תעודת משלוח" -subject:"דוח הכנסות"';
 
 // Who the business is, from the email's sender and subject: the same names the app files them under.
 // [where to look ('from' or 'subject' or 'any'), pattern, name]. The first that matches wins.
@@ -226,6 +226,21 @@ function notify_(fresh, failed, stop, more, late) {
     + (SITE_ ? '<p><a href="' + SITE_ + '#/invoices">פתיחת החשבוניות במערכת</a> · כדאי להריץ שם 🔎 מיון חכם.</p>' : '')
     + '</div>';
   MailApp.sendEmail({ to: me, subject: stop ? 'MOR ELECTRIC: משיכת החשבוניות נעצרה' : late.length && !fresh.length ? 'MOR ELECTRIC: חסרה חשבונית של ' + late.map(x => x[0]).join(', ') : 'MOR ELECTRIC: ' + fresh.length + ' חשבוניות חדשות' + (late.length ? ' · חסרה חשבונית של ' + late.map(x => x[0]).join(', ') : ''), htmlBody: html, name: 'MOR ELECTRIC' });
+}
+
+// בדיקה: אילו מיילים של ארנונה ומים יש בתיבה מ-FROM_, האם יש בהם PDF, ואם לא, האם יש בהם קישור. לא משנה כלום.
+function findBills() {
+  const q = '(ארנונה OR עירייה OR עיריית OR מועצה OR "שובר תשלום" OR "חשבון מים" OR "תאגיד מים" OR "תאגיד המים" OR "צריכת מים" OR מים) after:' + FROM_;
+  const threads = GmailApp.search(q, 0, 60), seen = seen_();
+  console.log('נמצאו ' + threads.length + (threads.length === 60 ? '+' : '') + ' שיחות של ארנונה / מים / עירייה מ-' + FROM_ + ':');
+  threads.forEach(function (t) { t.getMessages().forEach(function (m) {
+    const all = m.getAttachments({ includeInlineImages: false });
+    const pdf = all.filter(function (a) { return /pdf/i.test(a.getContentType()) || /\\.pdf$/i.test(a.getName()); });
+    const link = /https?:\\/\\/[^\\s"'<>]+/.exec(m.getBody() || '');
+    console.log(Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'dd.MM.yy') + ' · ' + m.getFrom().replace(/<.*>/, '').trim() + ' · ' + m.getSubject()
+      + ' · ' + (pdf.length ? 'PDF: ' + pdf.map(function (a) { return a.getName(); }).join(', ') + (seen[print_(pdf[0].getBytes())] ? ' (כבר במערכת)' : ' (לא במערכת)')
+        : all.length ? 'קבצים אחרים: ' + all.map(function (a) { return a.getName(); }).join(', ') : link ? 'בלי קובץ, רק קישור: ' + link[0].slice(0, 60) : 'בלי קובץ'));
+  }); });
 }
 
 // בדיקה: כמה מיילים עם PDF יש, כמה מתאימים לחיפוש, ומה כבר שמור במערכת. לא משנה כלום.

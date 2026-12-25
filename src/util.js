@@ -118,7 +118,7 @@ export const slugify = s => (s || '').trim().toLowerCase().replace(/[^a-z0-9֐-�
 
 // Topics for invoices and other PDFs from the email: guessed from the sender, subject and file name; can be changed by hand.
 export const INV_TOPICS = [
-  ['utilities', 'חשמל ומים', '💡', /חברת החשמל|חברת חשמל לישראל|iec\.co|israel electric|מעיינות השרון|mei[- ]?sharon|תאגיד מים|תאגיד המים|מי שבע|מי אביבים|מי כרמל|הגיחון|מי רעננה|מי הרצליה|water/i],
+  ['utilities', 'חשמל, מים וארנונה', '💡', /ארנונה|עיריית|עירייה|מועצה מקומית|מועצה אזורית|שובר תשלום|חברת החשמל|חברת חשמל לישראל|iec\.co|israel electric|מעיינות השרון|mei[- ]?sharon|תאגיד מים|תאגיד המים|מי שבע|מי אביבים|מי כרמל|הגיחון|מי רעננה|מי הרצליה|water/i],
   ['materials', 'ציוד וחומרים', '🧰', /חשמל|כבל|ציוד|חומר|כלים|תאור|אלקטר|ברגים|electric|supply|tools|hardware/i],
   ['vehicle', 'רכב ודלק', '🚐', /דלק|פז|סונול|דור אלון|delek|sonol|paz|ten |רכב|מוסך|ליסינג|leasing|כביש 6|חניה|parking|פנגו|pango|cellopark|צמיג/i],
   ['phone', 'טלפון ואינטרנט', '📱', /בזק|פרטנר|סלקום|הוט|hot|partner|cellcom|bezeq|גולן|golan|פלאפון|pelephone|019|012|אינטרנט|internet|סלולר/i],
