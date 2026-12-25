@@ -32,8 +32,13 @@ export function readInvoiceText(text, { max, min } = {}) {
   let date = null, m;
   while (!date && (m = label.exec(t))) { const near = all.find(x => x.at >= m.index && x.at - m.index < 40); if (near) date = near.k; }
   if (!date && all.length) date = all[0].k;
-  const tot = /(סה"כ לתשלום|סה״כ לתשלום|סה"כ|סה״כ|Total)[^\d]{0,15}([\d,]+(?:\.\d{1,2})?)/i.exec(t);
-  return { date, amount: tot ? Number(tot[2].replace(/,/g, '')) : null };
+  // the total: a money-shaped number (agorot or thousands commas, under ₪10M) after a total label; "to pay" wins, then the last one
+  // (a table header "Total" followed by a catalogue number is not a total)
+  const re = /(סה"כ לתשלום|סה״כ לתשלום|לתשלום|סה"כ|סה״כ|Total)[^\d]{0,15}(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+\.\d{1,2}|\d{1,7})(?![\d,.])/gi;
+  const found = []; let x;
+  while ((x = re.exec(t))) { const v = Number(x[2].replace(/,/g, '')); if (v > 0 && v < 1e7) found.push({ v, pay: /תשלום/.test(x[1]) }); }
+  const tot = found.filter(f => f.pay).pop() || found.pop();
+  return { date, amount: tot ? tot.v : null };
 }
 export async function readInvoicePdf(blob, bounds) {
   const { getDocument } = await pdfjs();

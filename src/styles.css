@@ -453,3 +453,5 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .pv-pages{max-height:62vh;overflow:auto;display:grid;gap:8px;margin:10px 0;background:var(--surface-2);border-radius:12px;padding:8px}
 .pv-pages img{width:100%;height:auto;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.12);background:#fff}
 .pv-pages .center{min-height:200px;display:grid;place-items:center}
+.pick-up{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px}
+.pick-up svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}

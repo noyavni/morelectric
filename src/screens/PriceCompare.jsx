@@ -21,11 +21,11 @@ export function CompareScreen() {
   useEffect(() => { Promise.all([store.listInvoices(), store.listSupplierRules()]).then(([l, r]) => setData({ l, r })).catch(e => { toast(e.message); setData({ l: [], r: {} }); }); }, []); // eslint-disable-line
   return <>
     <header className="top"><div className="bar"><div><h1>השוואת מחירים</h1><p>חשבונית חומרים מול חנויות החשמל, לפי מק"ט</p></div></div></header>
-    <main>{data ? <PriceCompare invoices={data.l} rules={data.r} /> : <div className="center muted">טוען…</div>}</main>
+    <main>{data ? <PriceCompare invoices={data.l} rules={data.r} onAdd={inv => setData(d => ({ ...d, l: [...d.l, inv] }))} /> : <div className="center muted">טוען…</div>}</main>
   </>;
 }
 
-export default function PriceCompare({ invoices, rules = {} }) {
+export default function PriceCompare({ invoices, rules = {}, onAdd }) {
   const toast = useToast();
   const list = useMemo(() => invoices.filter(x => invKindOf(x) === 'expense').sort((a, b) => b.date.localeCompare(a.date)), [invoices]);
   const [invId, setInvId] = useState(() => localStorage.getItem('mor-cmp-inv') || '');
@@ -85,7 +85,7 @@ export default function PriceCompare({ invoices, rules = {} }) {
       <p className="muted small kind-note">בוחרים חשבונית חומרים, והמערכת קוראת את הפריטים לפי מק"ט ומשווה לכל פריט את המחיר בחנויות. נכנסות להשוואה רק חנויות עם מחיר אמיתי, שידוע אם הוא כולל מע"מ או לפני מע"מ.</p>
 
       <div className="cmp-set">
-        <InvoicePicker list={list} rules={rules} chosen={inv} onPick={x => setInvId(x.id)} />
+        <InvoicePicker list={list} rules={rules} chosen={inv} onPick={x => setInvId(x.id)} onAdd={onAdd} />
         <fieldset className="plain">
           <legend>אני</legend>
           <div className="seg">
@@ -214,7 +214,7 @@ function StoresEdit({ stores, setStores }) {
 
 // Choosing the invoice: search, folders (one per business, as in the Invoices tab), and a preview before choosing.
 const dmy = d => d.split('-').reverse().join('.');
-function InvoicePicker({ list, rules, chosen, onPick }) {
+function InvoicePicker({ list, rules, chosen, onPick, onAdd }) {
   const toast = useToast();
   const [open, setOpen] = useState(!chosen), [q, setQ] = useState(''), [folder, setFolder] = useState('');
   const [view, setView] = useState(null);  // { inv, url }
@@ -235,6 +235,21 @@ function InvoicePicker({ list, rules, chosen, onPick }) {
     } catch (e) { toast(e.message); setView(null); }
   };
   const close = () => { if (view?.url) URL.revokeObjectURL(view.url); setView(null); };
+  const [up, setUp] = useState(false);
+  const upload = async e => {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (!f) return;
+    if (!/pdf/i.test(f.type) && !/\.pdf$/i.test(f.name)) { toast('רק קובץ PDF'); return; }
+    setUp(true);
+    try {
+      const { readInvoicePdf } = await import('../pdf.js');
+      let meta = { date: new Date().toISOString().slice(0, 10), dateChecked: false };
+      try { const r = await readInvoicePdf(f); meta = { date: r.date || meta.date, dateChecked: !!r.date, amount: r.amount }; } catch { /* keep today */ }
+      const inv = await store.uploadInvoice(f, { ...meta, supplier: f.name.replace(/\.pdf$/i, '') });
+      onAdd?.(inv); pick(inv); toast('החשבונית הועלתה ונשמרה גם במסך החשבוניות');
+    } catch (x) { toast(x.message || 'ההעלאה נכשלה'); }
+    setUp(false);
+  };
   const pick = x => { onPick(x); setOpen(false); close(); setQ(''); };
   const eye = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>;
   return <>
@@ -249,6 +264,12 @@ function InvoicePicker({ list, rules, chosen, onPick }) {
       </div>
     ) : (
       <div className="picker">
+        <input type="file" accept="application/pdf,.pdf" className="sr-only" id="cmp-up" onChange={upload} disabled={up} />
+        <label htmlFor="cmp-up" className="btn file-btn pick-up">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>
+          {up ? 'מעלה וקורא…' : 'העלאת חשבונית PDF מהטלפון'}
+        </label>
+        <p className="or small">או בחירה מהחשבוניות במערכת</p>
         <div className="search">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
           <input id="cmp-q" type="search" placeholder="חיפוש: ספק, תאריך, סכום, מספר חשבונית…" value={q} onChange={e => setQ(e.target.value)} aria-label="חיפוש חשבונית להשוואה" />
