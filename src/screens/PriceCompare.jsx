@@ -91,14 +91,25 @@ export default function PriceCompare({ invoices, rules = {}, onAdd, onAmount }) 
   const setRow = (i, k, v) => keep(rows.map((r, j) => (j === i ? { ...r, [k]: k === 'sku' || k === 'desc' ? v : Number(v) || 0 } : r)));
   const add = async (p) => { try { const row = await store.savePrice(p); setPrices(ps => [row, ...ps.filter(x => !(x.sku === row.sku && x.store === row.store))]); toast('המחיר נשמר ויופיע גם בחשבוניות הבאות'); return true; } catch (e) { toast(e.message); return false; } };
   const [auto, setAuto] = useState(''), [missed, setMissed] = useState({});  // sku → [{store, why}]
+  // The codes to look for: the invoice's item number, the same without a supplier's letter prefix (ge674605 → 674605),
+  // and catalogue numbers written in the description (SH26008700). The first that a store knows wins for that store.
   const searchOne = async l => {
-    const r = await store.searchPrices(l.sku, l.desc, stores);
+    const codes = codesOf(l);
+    let left = stores, found = [], missed = [];
+    for (const c of codes) {
+      if (!left.length) break;
+      const r = await store.searchPrices(c, l.desc, left);
+      found.push(...(r.found || []).map(f => ({ ...f, code: c })));
+      const got = new Set((r.found || []).map(f => f.store));
+      left = left.filter(([n]) => !got.has(n));
+      missed = (r.missed || []).map(m => ({ ...m, code: c }));
+    }
     const saved = [];
-    for (const f of r.found || []) {
+    for (const f of found) {
       try { saved.push(await store.savePrice({ sku: l.sku, store: f.store, price: f.price, vat: f.vat, url: f.url, title: f.title || l.desc })); } catch { /* not a valid price */ }
     }
     if (saved.length) setPrices(ps => [...saved, ...ps.filter(x => !saved.some(n => n.sku === x.sku && n.store === x.store))]);
-    setMissed(m => ({ ...m, [store.skuKey(l.sku)]: r.missed || [] }));
+    setMissed(m => ({ ...m, [store.skuKey(l.sku)]: missed.filter(x => left.some(([n]) => n === x.store)) }));
     return saved.length;
   };
   const searchAll = async (list = rows, freshOnly = false) => {
@@ -376,4 +387,12 @@ function InvoicePicker({ list, rules, chosen, onPick, onAdd, onAmount }) {
       </>}
     </Sheet>
   </>;
+}
+
+export function codesOf(l) {
+  const out = [], add = c => { const k = store.skuKey(c); if (k.length >= 5 && /\d{4,}/.test(k) && !out.includes(k)) out.push(k); };
+  { const k = store.skuKey(l.sku); if (k.length >= 4) out.push(k); }  // the invoice's own number, as it is
+  const m = store.skuKey(l.sku).match(/^[A-Z]{1,4}(\d{5,}[A-Z0-9]*)$/); if (m) add(m[1]);
+  for (const t of String(l.desc || '').split(/[\s*,;()]+/)) if (/^[A-Za-z]{0,4}\d{5,}[A-Za-z0-9]*$|^[A-Za-z]{1,3}\d{2,}[A-Za-z0-9]{3,}$/.test(t) && /\d{5,}/.test(t)) add(t);
+  return out.slice(0, 4);
 }

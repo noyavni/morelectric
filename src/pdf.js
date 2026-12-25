@@ -90,7 +90,8 @@ export function parseItemRow(row) {
   const used = new Set([best.q.i, best.u.i, best.t.i]);
   // a catalogue number: letters and digits with at least 5 digits in a row, not one of the money numbers
   const skuTok = toks.find((t, i) => !used.has(i) && /\d{3,}/.test(t) && t.length >= 5 && !/\.\d{2}$/.test(t) && /^[A-Za-z0-9][A-Za-z0-9\-./+]{3,24}$/.test(t));
-  const desc = toks.filter((t, i) => !used.has(i) && t !== skuTok && !(NUM.test(t) && !/[A-Za-zא-ת]/.test(t))).join(' ').replace(/\s{2,}/g, ' ').trim();
+  const junk = /^(ILS|NIS|ש["״]?ח|₪|יח['׳]?|יחידה|יחידות|ייי|מטר|מ['׳]|PCS|EA|\*)$/i;
+  const desc = toks.filter((t, i) => !used.has(i) && t !== skuTok && !junk.test(t) && !(NUM.test(t) && !/[A-Za-zא-ת]/.test(t))).join(' ').replace(/\s{2,}/g, ' ').trim();
   if (!desc && !skuTok) return null;
   return { sku: skuTok || '', desc: desc.slice(0, 120), qty: best.q.v, unit: best.u.v, total: best.t.v };
 }
