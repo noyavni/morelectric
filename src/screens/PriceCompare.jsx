@@ -208,7 +208,13 @@ function Line({ l, i, stores, missed, searchOne, vatStatus, setRow, add, del, re
           </div>
         ))}
         {!l.offers.length && <p className="muted small" style={{ margin: '4px 0' }}>{missed ? 'לא נמצא מחיר בחנויות.' : 'עוד אין מחיר מחנות לפריט הזה.'}</p>}
-        {(() => { const m = (missed || []).filter(x => !l.offers.some(o => o.store === x.store)); return m.length > 0 && <p className="muted small cmp-missed">{m.map(x => `${x.store}: ${x.why}`).join(' · ')}</p>; })()}
+        {(() => { const m = (missed || []).filter(x => !l.offers.some(o => o.store === x.store)); return m.length > 0 && <>
+          <p className="muted small cmp-missed">{m.map(x => `${x.store}: ${x.why}`).join(' · ')}</p>
+          {m.some(x => x.trace?.length) && <details className="cmp-trace"><summary>פרטי החיפוש (לשליחה לבדיקה)</summary>
+            {m.filter(x => x.trace?.length).map(x => <div key={x.store}><b>{x.store}</b>
+              <ol dir="ltr">{x.trace.map((t, k) => <li key={k}><span>{t.u}</span> <b>{t.s}</b></li>)}</ol></div>)}
+          </details>}
+        </>; })()}
       </div>
       {l.save > 0 && <p className="cmp-save">אצל {l.best.store} זול ב-{money(Math.round((l.mine - l.best.cost) * 100) / 100)} ליחידה · חיסכון {money(Math.round(l.save * 100) / 100)} על {l.qty} יח'</p>}
       {l.sku && <button className="linklike small" disabled={busy} onClick={async () => { setBusy(true); try { const n = await searchOne(l); if (!n) setOpen(true); } catch (e) { alert(e.message); } setBusy(false); }}>{busy ? 'מחפש…' : 'חיפוש אוטומטי לפריט'}</button>}

@@ -42,11 +42,16 @@ async function allowed(url: string) {
   });
 }
 
+// what was tried, for the report the app shows when a store gave no price
+let trace: { u: string; s: string }[] = [];
+const note = (u: string, s: string) => { if (trace.length < 40) trace.push({ u: u.replace(/^https:\/\/(www\.)?/, ''), s }); };
 async function get(url: string, ms = 9000): Promise<Response | null> {
-  if (!(await allowed(url))) return null;
+  if (!(await allowed(url))) { note(url, 'חסום ב-robots.txt'); return null; }
   try {
-    return await fetch(url, { headers: { 'User-Agent': UA, 'Accept': 'text/html,application/json;q=0.9,*/*;q=0.8', 'Accept-Language': 'he-IL,he;q=0.9' }, redirect: 'follow', signal: AbortSignal.timeout(ms) });
-  } catch { return null; }
+    const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept': 'text/html,application/json;q=0.9,*/*;q=0.8', 'Accept-Language': 'he-IL,he;q=0.9' }, redirect: 'follow', signal: AbortSignal.timeout(ms) });
+    note(url, `${r.status} ${(r.headers.get('content-type') || '').split(';')[0]}${r.redirected ? ' → ' + r.url.replace(/^https:\/\/(www\.)?/, '') : ''}`);
+    return r;
+  } catch (e) { note(url, `נכשל: ${String((e as Error)?.name || e).slice(0, 40)}`); return null; }
 }
 const text = async (r: Response | null) => (r && r.ok ? (await r.text()).slice(0, 1_500_000) : '');
 const strip = (h: string) => h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/g, ' ').replace(/&quot;|&#34;/g, '"').replace(/&amp;/g, '&').replace(/&#8362;|&#x20aa;/gi, '₪').replace(/\s+/g, ' ');
@@ -164,6 +169,13 @@ Deno.serve(async req => {
     .filter((s: any) => s.store && okDomain(s.domain));
   if (sku.length < 4) return json({ error: 'צריך מק"ט של 4 תווים לפחות' }, 400);
   if (!stores.length) return json({ error: 'אין חנויות לחיפוש' }, 400);
-  const res = await Promise.all(stores.map((d: any) => searchStore(d, sku, desc).catch(() => ({ ...d, why: 'שגיאה בחיפוש' }))));
+  // one store at a time, so each store's report holds only its own addresses
+  const res: any[] = [];
+  for (const d of stores) {
+    trace = [];
+    const r: any = await searchStore(d, sku, desc).catch(() => ({ ...d, why: 'שגיאה בחיפוש' }));
+    if (!('price' in r)) r.trace = trace;
+    res.push(r);
+  }
   return json({ sku, found: res.filter((r: any) => 'price' in r), missed: res.filter((r: any) => !('price' in r)) });
 });
