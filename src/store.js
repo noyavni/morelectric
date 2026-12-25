@@ -729,3 +729,15 @@ export async function searchPrices(sku, desc, stores) {
   }
   return data;
 }
+
+// A product page the owner found in the store's own search: the server reads its price and whether it includes VAT.
+export async function readPricePage(url, store, domain, sku) {
+  if (!sb) {  // demo
+    await new Promise(r => setTimeout(r, 400));
+    if (!url.includes(domain.replace(/^www\./, ''))) throw new Error('הקישור לא מהאתר של החנות');
+    return { store, domain, title: 'מוצר מהקישור', price: 13, vat: 'incl', url: url.split('?')[0] };
+  }
+  const { data, error } = await sb.functions.invoke('prices', { body: { action: 'page', url, store, domain, sku } });
+  if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch { /* plain */ } throw new Error(msg); }
+  return data.found;
+}

@@ -8,7 +8,7 @@ import { searchInvoices, folderNamesOf } from './Invoices.jsx';
 // Only stores with a real price and a known VAT basis take part: no "call for price", no 0.00, no "from".
 export const VAT = 0.18;
 // The store to compare with: ארכה only (the owner's choice). More can be added in the store list.
-const STORES = [['ארכה', 'www.erco.co.il']];
+const STORES = [['ארכה', 'www.erco.co.il', 'https://www.erco.co.il/b2c/catalogsearch/result/?q={q}']];
 const DAY = 864e5;
 const ex = (price, vat) => (vat === 'incl' ? price / (1 + VAT) : price);   // before VAT
 const inc = (price, vat) => (vat === 'incl' ? price : price * (1 + VAT));  // including VAT
@@ -36,13 +36,13 @@ export default function PriceCompare({ invoices, rules = {}, onAdd, onAmount }) 
   const [prices, setPrices] = useState([]);
   const [vatStatus, setVatStatus] = useState(() => localStorage.getItem('mor-vat') || 'licensed');  // licensed: עוסק מורשה / חברה; exempt: עוסק פטור
   const [busy, setBusy] = useState(''), [err, setErr] = useState('');
-  const [stores, setStores] = useState(() => saved('mor-cmp-stores4') || STORES);
+  const [stores, setStores] = useState(() => saved('mor-cmp-stores5') || STORES);
   const inv = list.find(x => x.id === invId);
   const cmp = vatStatus === 'exempt' ? inc : ex;     // the amount that really costs the owner
 
   useEffect(() => { store.listPrices().then(setPrices).catch(e => setErr(e.message)); }, []);
   useEffect(() => { localStorage.setItem('mor-vat', vatStatus); }, [vatStatus]);
-  useEffect(() => { localStorage.setItem('mor-cmp-stores4', JSON.stringify(stores)); }, [stores]);
+  useEffect(() => { localStorage.setItem('mor-cmp-stores5', JSON.stringify(stores)); }, [stores]);
   useEffect(() => {  // the items read before for this invoice
     localStorage.setItem('mor-cmp-inv', invId);
     const s = invId && saved(`mor-cmp-${invId}`);
@@ -96,6 +96,11 @@ export default function PriceCompare({ invoices, rules = {}, onAdd, onAmount }) 
   const searchOne = async l => {
     const codes = codesOf(l);
     let left = stores, found = [], missed = [];
+    // a product link saved before for this item: read the page again (an open page, allowed by the store's rules)
+    for (const p of prices.filter(p => p.sku === store.skuKey(l.sku) && p.url)) {
+      const st = stores.find(([n]) => n === p.store); if (!st) continue;
+      try { const h = await store.readPricePage(p.url, st[0], st[1], l.sku); if (h) { found.push(h); left = left.filter(([n]) => n !== st[0]); } } catch { /* page gone: search again */ }
+    }
     for (const c of codes) {
       if (!left.length) break;
       const r = await store.searchPrices(c, l.desc, left);
@@ -123,6 +128,12 @@ export default function PriceCompare({ invoices, rules = {}, onAdd, onAmount }) 
     }
     setAuto('');
     toast(fail && !n ? fail : n ? `נמצאו ${n} מחירים בחנויות` : 'לא נמצאו מחירים עם מע"מ ברור בחנויות');
+  };
+  const fromLink = async (l, url, name, domain) => {
+    const h = await store.readPricePage(url, name, domain, l.sku);
+    const row = await store.savePrice({ sku: l.sku, store: name, price: h.price, vat: h.vat, url: h.url, title: h.title || l.desc });
+    setPrices(ps => [row, ...ps.filter(x => !(x.sku === row.sku && x.store === row.store))]);
+    toast(`נשמר: ${money(h.price)} ${h.vat === 'incl' ? 'כולל מע"מ' : 'לפני מע"מ'}`);
   };
   const del = async id => { try { await store.deletePrice(id); setPrices(ps => ps.filter(x => x.id !== id)); } catch (e) { toast(e.message); } };
 
@@ -168,7 +179,7 @@ export default function PriceCompare({ invoices, rules = {}, onAdd, onAmount }) 
         {compared.length < lines.length && <p className="muted small">החיסכון מחושב רק על הפריטים שנמצא להם מחיר בחנות. לשאר הפריטים מוסיפים מחיר דרך "חיפוש בחנויות".</p>}
 
         <ol className="cmp-list">
-          {lines.map((l, i) => <Line key={i} l={l} i={i} stores={stores} missed={missed[store.skuKey(l.sku)]} searchOne={searchOne} vatStatus={vatStatus} setRow={setRow} add={add} del={del}
+          {lines.map((l, i) => <Line key={i} l={l} i={i} stores={stores} missed={missed[store.skuKey(l.sku)]} searchOne={searchOne} fromLink={fromLink} vatStatus={vatStatus} setRow={setRow} add={add} del={del}
             remove={() => keep(rows.filter((_, j) => j !== i))} />)}
         </ol>
 
@@ -182,9 +193,11 @@ export default function PriceCompare({ invoices, rules = {}, onAdd, onAmount }) 
   );
 }
 
-function Line({ l, i, stores, missed, searchOne, vatStatus, setRow, add, del, remove }) {
+function Line({ l, i, stores, missed, searchOne, vatStatus, setRow, add, del, remove, fromLink }) {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ store: stores[0]?.[0] || '', price: '', vat: '', url: '' });
+  const [link, setLink] = useState(''), [linkBusy, setLinkBusy] = useState(false), [linkErr, setLinkErr] = useState('');
+  const code = codesOf(l)[1] || codesOf(l)[0] || l.sku;
   const [edit, setEdit] = useState(!l.sku && !l.desc), [busy, setBusy] = useState(false);
   const q = encodeURIComponent(l.sku || l.desc);
   const tag = vatStatus === 'exempt' ? 'כולל מע"מ' : 'לפני מע"מ';
@@ -229,12 +242,24 @@ function Line({ l, i, stores, missed, searchOne, vatStatus, setRow, add, del, re
       </div>
       {l.save > 0 && <p className="cmp-save">אצל {l.best.store} זול ב-{money(Math.round((l.mine - l.best.cost) * 100) / 100)} ליחידה · חיסכון {money(Math.round(l.save * 100) / 100)} על {l.qty} יח'</p>}
       {l.sku && <button className="linklike small" disabled={busy} onClick={async () => { setBusy(true); try { const n = await searchOne(l); if (!n) setOpen(true); } catch (e) { alert(e.message); } setBusy(false); }}>{busy ? 'מחפש…' : 'חיפוש אוטומטי לפריט'}</button>}
-      <button className="linklike small" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'סגירה' : 'הוספת מחיר ידנית'}</button>
+      <button className="linklike small" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'סגירה' : 'חיפוש בארכה והוספת מחיר'}</button>
       {open && <div className="cmp-add">
+        {l.sku && stores.map(([n, d, tpl]) => (
+          <div key={d} className="cmp-link">
+            <a className="btn small" target="_blank" rel="noopener" href={tpl ? tpl.replace('{q}', encodeURIComponent(code)) : `https://www.google.com/search?q=${encodeURIComponent(code)}+site%3A${d}`}>חיפוש ב{n} ({code})</a>
+            <form onSubmit={async e => { e.preventDefault(); setLinkBusy(true); setLinkErr('');
+              try { await fromLink(l, link.trim(), n, d); setLink(''); } catch (x) { setLinkErr(x.message); } setLinkBusy(false); }}>
+              <label className="small">הדבקת הקישור למוצר ב{n}<input dir="ltr" type="url" inputMode="url" placeholder={`https://${d}/...`} value={link} onChange={e => setLink(e.target.value)} /></label>
+              <button className="pri" disabled={linkBusy || !/^https?:\/\//.test(link.trim())}>{linkBusy ? 'קורא את המחיר…' : 'משיכת המחיר מהקישור'}</button>
+              {linkErr && <p className="err small">{linkErr}</p>}
+              <p className="muted small">מספיק פעם אחת: מכאן המערכת תקרא את הדף הזה לבד ותעדכן את המחיר בכל חשבונית עם הפריט.</p>
+            </form>
+          </div>
+        ))}
         <div className="row-gap" style={{ marginTop: 6 }}>
-          {stores.map(([n, d]) => <a key={d} className="btn small" target="_blank" rel="noopener" href={`https://www.google.com/search?q=${q}+site%3A${d}`}>{n}</a>)}
-          <a className="btn small" target="_blank" rel="noopener" href={`https://www.google.com/search?q=${q}+%D7%9E%D7%97%D7%99%D7%A8`}>חיפוש כללי</a>
+          <a className="btn small" target="_blank" rel="noopener" href={`https://www.google.com/search?q=${q}+%D7%9E%D7%97%D7%99%D7%A8`}>חיפוש כללי בגוגל</a>
         </div>
+        <p className="muted small" style={{ marginBottom: 0 }}>או הקלדת מחיר:</p>
         {!l.sku ? <p className="muted small">כדי לשמור מחיר צריך מק"ט. לוחצים ✎ ומוסיפים אותו.</p> :
         <form className="cmp-form" onSubmit={submit}>
           <label>חנות<input list={`stores-${i}`} required value={f.store} onChange={e => setF({ ...f, store: e.target.value })} /></label>

@@ -184,7 +184,8 @@ async function searchStore(d: { store: string; domain: string }, sku: string, de
     if (links.length) return { ...d, why: 'לא נמצא מוצר עם המק"ט הזה ומחיר ברור' };
   }
   const r = await rulesOf(d.domain);
-  return { ...d, why: r.some(x => x === '/' ) ? 'האתר לא מאפשר חיפוש אוטומטי' : 'לא זמין לבדיקה (לא הצלחתי לחפש באתר)' };
+  const blocked = r.some(x => x === '/') || trace.filter(t => /robots/.test(t.s)).length >= 3;
+  return { ...d, why: blocked ? 'החנות לא מאפשרת חיפוש אוטומטי: מחפשים בעצמכם ומדביקים קישור למוצר' : 'לא זמין לבדיקה (לא הצלחתי לחפש באתר)' };
 }
 
 const okDomain = (s: string) => /^(?:[a-z0-9-]+\.)+[a-z]{2,}$/i.test(s) && !/^(localhost|.*\.local|.*\.internal)$/i.test(s) && !/^\d+\.\d+\.\d+\.\d+$/.test(s);
@@ -195,6 +196,22 @@ Deno.serve(async req => {
   const { data: { user } } = await db.auth.getUser(token);
   if (!user) return json({ error: 'צריך להיות מחובר' }, 401);
   const body = await req.json().catch(() => ({}));
+  // A product page the owner found in the store's own search and pasted: read its price and VAT (product pages are open
+  // to tools in the store's rules; searching may not be). The address must be on the store's own site.
+  if (body.action === 'page') {
+    let u: URL;
+    try { u = new URL(String(body.url || '')); } catch { return json({ error: 'זה לא קישור תקין' }, 400); }
+    const domain = String(body.domain || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    if (u.protocol !== 'https:' || !okDomain(u.hostname) || !okDomain(domain) || u.hostname.replace(/^www\./, '') !== domain.replace(/^www\./, ''))
+      return json({ error: 'הקישור לא מהאתר של החנות' }, 400);
+    u.search = ''; u.hash = '';  // the page itself, without the tracking part after "?"
+    trace = [];
+    const h = await readProduct(u.href, key(body.sku || 'X'), { store: String(body.store || '').slice(0, 60), domain }, 'link', true);
+    if (h) return json({ found: h });
+    const blocked = trace.some(t => /robots/.test(t.s)), status = trace[0]?.s || '';
+    return json({ error: blocked ? 'החנות לא מאפשרת לקרוא את הדף הזה אוטומטית'
+      : /^200/.test(status) ? 'לא מצאתי בדף מחיר שכתוב לידו אם הוא כולל מע"מ' : `הדף לא נפתח (${status || 'אין תשובה'})`, trace }, 422);
+  }
   const sku = key(body.sku), desc = String(body.desc || '').slice(0, 120);
   const stores = (Array.isArray(body.stores) ? body.stores : []).slice(0, 8)
     .map((s: any) => ({ store: String(s?.[0] || s?.store || '').slice(0, 60), domain: String(s?.[1] || s?.domain || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') }))
