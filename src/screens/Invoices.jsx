@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import * as store from '../store.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
-import { yearReport, reportCsv, reportPdf } from '../report.js';
+import { yearReport, reportCsv, reportPdf, shareFile } from '../report.js';
 import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo, isVagueSupplier, guessOwnerTaxId, ownerIdsOf, readBill, isBrand, usageText, companyDomain, nameFromDomain, energyByAmount, BRAND_IDS, recurringBills } from '../util.js';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
@@ -383,13 +383,8 @@ function YearReport({ name, items, owner }) {
     setBusy(true);
     try {
       const blob = kind === 'csv' ? reportCsv(r, name) : await reportPdf(r, name, owner, today());
-      const file = new File([blob], `תשלומים ${safe(name)} ${year}.${kind}`, { type: blob.type.split(';')[0] });
-      if (framed) { toast('בהדגמה בתוך Claude אי אפשר להוריד קבצים. באתר עצמו הדוח יישמר או ישותף.'); setBusy(false); return; }
-      // on a phone: the share sheet (save, WhatsApp, email); on a computer: a download
-      if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-        try { await navigator.share({ files: [file] }); setBusy(false); return; } catch (e) { if (e.name === 'AbortError') { setBusy(false); return; } }
-      }
-      const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('הדוח ירד');
+      const said = await shareFile(blob, `תשלומים ${safe(name)} ${year}.${kind}`);
+      if (said) toast(said);
     } catch (e) { toast(e.message || 'הפקת הדוח נכשלה'); }
     setBusy(false);
   };

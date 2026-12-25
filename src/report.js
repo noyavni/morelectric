@@ -1,6 +1,6 @@
 // The yearly report of payments to one store: a PDF (A4 pages drawn on the device, so Hebrew always looks right) and a CSV for Excel.
 // The year goes by the day of payment.
-import { money } from './util.js';
+import { money, framed } from './util.js';
 const dmy = d => d.split('-').reverse().join('.');
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 const sum = xs => Math.round(xs.reduce((t, x) => t + x.owed, 0) * 100) / 100;
@@ -24,16 +24,29 @@ export function reportCsv(r, store) {
 }
 
 const W = 1240, H = 1754, M = 90, R = W - M;  // A4 at 150 dpi
-export async function reportPdf(r, store, owner, day) {
+// A4 pages to draw on, right to left.
+async function paper() {
   await Promise.all(['400', '700'].map(w => document.fonts?.load(`${w} 24px Heebo`, 'אבג 123'))).catch(() => {});
-  const pages = []; let c, g, y;
-  const text = (s, x, yy, { size = 24, bold, color = '#1d232b', left } = {}) => { g.font = `${bold ? 700 : 400} ${size}px Heebo, Arial, sans-serif`; g.fillStyle = color; g.textAlign = left ? 'left' : 'right'; g.fillText(s, x, yy); };
-  const line = (yy, color = '#d9dde3', h = 2) => { g.fillStyle = color; g.fillRect(M, yy, W - 2 * M, h); };
+  const pages = []; let g;
+  const p = {
+    page() { const c = document.createElement('canvas'); c.width = W; c.height = H; g = c.getContext('2d'); g.direction = 'rtl'; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); pages.push([c, g]); },
+    text(s, x, y, { size = 24, bold, color = '#1d232b', left, ltr } = {}) { g.font = `${bold ? 700 : 400} ${size}px Heebo, Arial, sans-serif`; g.fillStyle = color; g.textAlign = left ? 'left' : 'right'; g.direction = ltr ? 'ltr' : 'rtl'; g.fillText(s, x, y); },
+    box(y, h, color) { g.fillStyle = color; g.fillRect(M, y, W - 2 * M, h); },
+    line(y, color = '#d9dde3', h = 2) { p.box(y, h, color); },
+    fit(s, w, font = '400 24px') { g.font = `${font} Heebo, Arial, sans-serif`; if (g.measureText(s).width <= w) return s; while (s && g.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; },
+    async done(foot) {
+      pages.forEach(([, ctx], i) => { g = ctx; p.text(`${foot} עמוד ${i + 1} מתוך ${pages.length}`, R, H - 60, { size: 18, color: '#5b6572' }); });
+      return pdfOf(await Promise.all(pages.map(([c]) => new Promise(ok => c.toBlob(async b => ok(new Uint8Array(await b.arrayBuffer())), 'image/jpeg', 0.9)))));
+    },
+  };
+  return p;
+}
+export async function reportPdf(r, store, owner, day) {
+  const p = await paper(), { text, line, fit, box } = p; let y;
   const COL = { paid: R - 16, date: R - 230, doc: R - 440, amt: M + 16 };
-  const fit = (s, w) => { g.font = '400 24px Heebo, Arial, sans-serif'; if (g.measureText(s).width <= w) return s; while (s && g.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; };
-  const head = () => { g.fillStyle = '#eef1f5'; g.fillRect(M, y, W - 2 * M, 48); const o = { bold: true, size: 22 };
+  const head = () => { box(y, 48, '#eef1f5'); const o = { bold: true, size: 22 };
     text('תאריך תשלום', COL.paid, y + 32, o); text('תאריך חשבונית', COL.date, y + 32, o); text('מסמך', COL.doc, y + 32, o); text('סכום', COL.amt, y + 32, { ...o, left: true }); y += 48; };
-  const page = () => { c = document.createElement('canvas'); c.width = W; c.height = H; g = c.getContext('2d'); g.direction = 'rtl'; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); pages.push([c, g]); y = M; };
+  const page = () => { p.page(); y = M; };
   const room = (h, table) => { if (y + h > H - 120) { page(); if (table) head(); } };
 
   page();
@@ -41,7 +54,7 @@ export async function reportPdf(r, store, owner, day) {
   text(`ספק: ${store}`, R, y, { size: 28, bold: true }); y += 42;
   if (owner) { text(`עבור: ${owner}`, R, y); y += 38; }
   text(`הופק ב-${dmy(day)}`, R, y, { color: '#5b6572' }); y += 34; line(y, '#b4642a', 4); y += 40;
-  g.fillStyle = '#f6f7f9'; g.fillRect(M, y, W - 2 * M, 110);
+  box(y, 110, '#f6f7f9');
   text(`סה"כ שולם ב-${r.year}`, R - 24, y + 42); text(money(r.total), R - 24, y + 88, { size: 38, bold: true });
   text('חשבוניות ששולמו', M + 560, y + 42); text(String(r.paid.length), M + 560, y + 88, { size: 38, bold: true });
   text(`יתרה פתוחה נכון ל-${dmy(day)}`, M + 330, y + 42, { size: 20 }); text(money(r.openTotal), M + 330, y + 88, { size: 30, bold: true });
@@ -52,15 +65,61 @@ export async function reportPdf(r, store, owner, day) {
   text('פירוט התשלומים', R, y, { size: 30, bold: true }); y += 22; head();
   for (const m of r.months) {
     for (const x of m.rows) { room(46, true); text(dmy(x.paidAt), COL.paid, y + 32); text(dmy(x.date), COL.date, y + 32); text(fit(docOf(x), 430), COL.doc, y + 32); text(x.amount == null ? 'בלי סכום' : money(x.owed), COL.amt, y + 32, { left: true }); y += 46; line(y - 2); }
-    room(50, true); g.fillStyle = '#f6f7f9'; g.fillRect(M, y, W - 2 * M, 48); text(`סה"כ ${m.name}`, COL.paid, y + 33, { bold: true }); text(money(m.total), COL.amt, y + 33, { bold: true, left: true }); y += 60;
+    room(50, true); box(y, 48, '#f6f7f9'); text(`סה"כ ${m.name}`, COL.paid, y + 33, { bold: true }); text(money(m.total), COL.amt, y + 33, { bold: true, left: true }); y += 60;
   }
   room(70); line(y, '#1d232b', 3); text(`סה"כ שולם ב-${r.year}`, COL.paid, y + 46, { size: 30, bold: true }); text(money(r.total), COL.amt, y + 46, { size: 30, bold: true, left: true }); y += 84;
   if (r.noAmount) { room(40); text(`${r.noAmount} חשבוניות בלי סכום לא נכללות בסיכום.`, R, y, { size: 20, color: '#5b6572' }); }
-  pages.forEach(([, ctx], i) => { g = ctx; text(`הסכומים כוללים מע"מ, לפי החשבוניות. עמוד ${i + 1} מתוך ${pages.length}`, R, H - 60, { size: 18, color: '#5b6572' }); });
-
-  const jpgs = await Promise.all(pages.map(([cv]) => new Promise(ok => cv.toBlob(async b => ok(new Uint8Array(await b.arrayBuffer())), 'image/jpeg', 0.9))));
-  return pdfOf(jpgs);
+  return p.done('הסכומים כוללים מע"מ, לפי החשבוניות.');
 }
+
+// One item: what a smaller or cancelled discount cost, purchase by purchase, and every purchase of the item.
+// cut: { off, until, since, was, offNow, rows: [{ inv, qty, list, off, paid, each, lost }], lost } or null; prices are per unit before VAT.
+export async function discountPdf({ desc, sku, store, cut, bought, vat, day }) {
+  const p = await paper(), { text, line, fit, box } = p, m2 = n => money(Math.round(n * 100) / 100), grey = '#5b6572', red = '#b3261e'; let y;
+  const month = m => `${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}`, off = n => (n > 0 ? `${n}%` : 'אין');
+  const page = () => { p.page(); y = M; };
+  const table = (cols, rows) => {
+    const head = () => { box(y, 48, '#eef1f5'); cols.forEach(([t, x, , o]) => text(t, x, y + 32, { size: 20, bold: true, left: o?.left })); y += 48; };
+    if (y + 150 > H - 120) page(); head();
+    for (const r of rows) { if (y + 46 > H - 120) { page(); head(); } cols.forEach(([, x, f, o]) => text(f(r), x, y + 32, { size: 22, ...o, color: o?.color })); y += 46; line(y - 2); }
+  };
+  page();
+  text(cut ? (cut.offNow > 0 ? 'דוח הפרש עקב ירידה בהנחה' : 'דוח הפרש עקב ביטול הנחה') : 'דוח מחירים והנחות לפריט', R, y + 40, { size: 44, bold: true }); y += 96;
+  text(fit(desc || 'פריט', W - 2 * M, '700 30px'), R, y, { size: 30, bold: true }); y += 42;
+  text('מק"ט:', R, y); text(sku, R - 75, y, { ltr: true }); y += 38;
+  text(`ספק: ${store}`, R, y); y += 38; text(`הופק ב-${dmy(day)}`, R, y, { color: grey }); y += 30; line(y, '#b4642a', 4); y += 36;
+  if (cut) {
+    const vatIn = Math.round(cut.lost * (1 + vat) * 100) / 100;
+    box(y, 190, '#fbeeee');
+    text(cut.offNow > 0 ? `ההנחה ירדה מ-${cut.off}% ל-${cut.offNow}%` : `ההנחה בוטלה: הייתה ${cut.off}%, ועכשיו אין הנחה`, R - 24, y + 44, { size: 28, bold: true, color: red });
+    text(`ההנחה הגבוהה ניתנה לאחרונה ב${month(cut.until)} (${m2(cut.was)} ליחידה), והשינוי הוא מ${month(cut.since)}.`, R - 24, y + 84);
+    text('הפרש כספי לפני מע"מ', R - 24, y + 126, { size: 20, color: grey }); text(m2(cut.lost), R - 24, y + 170, { size: 38, bold: true });
+    text('כולל מע"מ', M + 440, y + 126, { size: 20, color: grey }); text(m2(vatIn), M + 440, y + 170, { size: 38, bold: true }); y += 240;
+    text('קניות מאז השינוי', R, y, { size: 30, bold: true }); y += 22;
+    table([['חשבונית מ-', R - 14, r => dmy(r.inv.date)], ['כמות', R - 200, r => String(r.qty)], ['הנחה', R - 310, r => off(r.off)], ['מחיר ששולם', R - 430, r => m2(r.paid)], ['מחיר עם ההנחה', R - 610, r => m2(r.paid - r.each)], ['הפרש ליחידה', R - 800, r => m2(r.each)], ['הפרש', M + 14, r => m2(r.lost), { left: true, bold: true }]], cut.rows);
+    y += 8; box(y, 54, '#f6f7f9'); text('סה"כ הפרש לפני מע"מ', R - 14, y + 37, { size: 26, bold: true }); text(m2(cut.lost), M + 14, y + 37, { size: 26, bold: true, left: true }); y += 92;
+    for (const t of [`ההפרש הוא רק מה שנוסף בגלל ההנחה: המחיר ששולם פחות המחיר עם הנחה של ${cut.off}%.`, 'אם גם מחיר המחירון עלה, העלייה הזו לא נכללת בהפרש.', 'אם המחיר ששולם לא גבוה ממה ששולם כשהייתה ההנחה, ההפרש הוא 0.']) { if (y > H - 130) page(); text(t, R, y, { size: 20, color: grey }); y += 32; }
+    y += 34;
+  } else { text('ההנחה בפריט הזה לא ירדה ולא בוטלה, ולכן אין הפרש כספי.', R, y + 10, { size: 26, bold: true }); y += 70; }
+  if (y + 220 > H - 120) page();
+  text('כל הקניות של הפריט', R, y, { size: 30, bold: true }); y += 22;
+  const show = f => r => (r.unsure ? 'לא ודאי' : f(r));
+  table([['חשבונית מ-', R - 14, r => dmy(r.inv.date)], ['כמות', R - 220, show(r => String(r.qty))], ['מחיר לפני הנחה', R - 380, show(r => m2(r.list))], ['הנחה', R - 620, show(r => off(r.off))], ['מחיר אחרי הנחה', M + 14, show(r => m2(r.paid)), { left: true, bold: true }]], bought);
+  if (bought.some(r => r.unsure)) { y += 34; text('קניות שלא היה ודאי איך לקרוא אותן לא נכללות בחישוב.', R, y, { size: 20, color: grey }); }
+  return p.done('המחירים ליחידה, לפני מע"מ, לפי החשבוניות.');
+}
+
+// On a phone: the share sheet (save, WhatsApp, email); on a computer: a download. Returns what to tell the user, if anything.
+export async function shareFile(blob, name) {
+  if (framed) return 'בהדגמה בתוך Claude אי אפשר להוריד קבצים. באתר עצמו הדוח יישמר או ישותף.';
+  const file = new File([blob], name, { type: blob.type.split(';')[0] });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return ''; } catch (e) { if (e.name === 'AbortError') return ''; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  return 'הדוח ירד';
+}
+export const sharePdf = (blob, name) => shareFile(blob, `${name.replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 80)}.pdf`);
 // A minimal PDF: one full-page JPEG per page.
 function pdfOf(jpgs) {
   const enc = new TextEncoder(), parts = [], at = []; let len = 0;

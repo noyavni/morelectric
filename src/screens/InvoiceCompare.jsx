@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import * as store from '../store.js';
 import { Sheet, useToast } from '../components.jsx';
 import { money, invKindOf, invTopicOf } from '../util.js';
+import { discountPdf, sharePdf } from '../report.js';
 import { searchInvoices, folderNamesOf } from './Invoices.jsx';
 
 // Comparing item prices between the owner's own invoices, by catalogue number (מק"ט).
@@ -27,7 +28,7 @@ const exVat = (n, basis) => (basis === 'incl' ? n / (1 + VAT) : n);
 const netOf = r => (r.total > 0 && r.qty > 0 ? r.total / r.qty : r.unit * (1 - (r.disc || 0) / 100));
 const offOf = r => r.disc || (r.unit > 0 && netOf(r) < r.unit * 0.995 ? Math.round((1 - netOf(r) / r.unit) * 1000) / 10 : 0);
 const uomOf = u => (/^(יח|PCS|EA)/i.test(u || '') ? 'יח' : /^(מטר|מ'|M$|MTR)/i.test(u || '') ? 'מטר' : u || '');
-const FAR = 1.6;  // the same item at such a different price is more likely a different unit or a wrong reading
+const FAR = 1.6;  // the same item at such a different price, before the discount too, is more likely a different unit or a wrong reading
 
 // The same item across the invoices: the same catalogue number, exactly (the invoices are of one supplier).
 // An item whose prices can't be trusted (`check` says why) is shown apart and never counted, until the owner confirms it.
@@ -44,19 +45,37 @@ export function copiesOf(invoices, data) {
 // The line's discount in every month, and whether it changed from one month to another (half a point or more).
 const DISC_STEP = 0.5;
 const discOf = rows => { const d = rows.map(offOf); if (d.every(x => x === d[0])) return d[0]; const l = rows.reduce((t, r) => t + Math.max(r.unit, netOf(r)) * r.qty, 0), n = rows.reduce((t, r) => t + netOf(r) * r.qty, 0); return l > 0 ? Math.round((1 - n / l) * 1000) / 10 : 0; };
+const unsure = o => o.rows.some(r => !r.sure && !r.ok);
 export function discounts(offers) {
   const by = new Map();
-  for (const o of offers) if (!o.rows.some(r => !r.sure && !r.ok)) { const m = monthOf(o.inv.date); by.set(m, [...(by.get(m) || []), ...o.rows]); }
-  const months = [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([m, rows]) => ({ m, off: discOf(rows) }));
+  for (const o of offers) if (!unsure(o)) { const m = monthOf(o.inv.date), g = by.get(m) || { rows: [], qty: 0, net: 0, list: 0 }; g.rows.push(...o.rows); g.qty += o.qty; g.net += o.price * o.qty; g.list += o.list * o.qty; by.set(m, g); }
+  const months = [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([m, g]) => ({ m, off: discOf(g.rows), qty: g.qty, net: g.net / g.qty, list: g.list / g.qty }));
   months.forEach((x, i) => { x.was = i && Math.abs(x.off - months[i - 1].off) >= DISC_STEP ? months[i - 1].off : null; });
-  return { months, changed: months.some(x => x.was != null), first: months[0]?.off, last: months[months.length - 1]?.off };
+  // cut: the last month whose discount was bigger than today's, and every purchase since; gone: nothing is left of it
+  const last = months[months.length - 1]; let n = months.length - 1;
+  while (n >= 0 && months[n].off - last.off < DISC_STEP) n--;
+  let cut = null;
+  if (n >= 0) {
+    const ref = months[n], since = months[n + 1].m;
+    const rows = offers.filter(o => by.has(monthOf(o.inv.date)) && monthOf(o.inv.date) >= since && !unsure(o)).map(o => {
+      // only what the smaller discount added: never more than the real rise, and without a rise of the list price
+      const each = Math.max(0, Math.min(o.price - ref.net, o.price - o.list * (1 - ref.off / 100)));
+      return { inv: o.inv, qty: o.qty, list: o.list, off: o.off, paid: o.price, each, lost: r2(each * o.qty) };
+    }).reverse();
+    cut = { off: ref.off, until: ref.m, since, was: ref.net, now: last.net, offNow: last.off, dearer: last.net > ref.net * (1 + SAME), rows, lost: r2(rows.reduce((t, x) => t + x.lost, 0)) };
+  }
+  const gone = cut && last.off < DISC_STEP ? cut : null;
+  return { months, cut, gone, changed: months.some(x => x.was != null), first: months[0]?.off, last: last?.off, from: months[0]?.m, to: last?.m };
 }
-// ⚠ with what happened to the discount; red when it got smaller.
+// ⚠ with what happened to the discount; red when it got smaller, solid red when it was cancelled.
 function DiscWarn({ d }) {
-  if (!d.changed) return null;
+  if (!d?.changed) return null;
+  if (d.gone) { const g = d.gone;
+    return <p className="disc-warn gone"><b aria-hidden="true">⚠</b> <span><b>ההנחה בוטלה.</b> הייתה {g.off}% ב{heMonth(g.until)}, ומ{heMonth(g.since)} אין הנחה.
+      {g.dearer ? <> המחיר עלה מ-{money(r2(g.was))} ל-{money(r2(g.now))} ליחידה{g.lost >= 0.5 ? <>, ובגלל ביטול ההנחה שילמת כ-<b>{money(Math.round(g.lost))}</b> יותר</> : ''}.</> : ' המחיר הסופי לא עלה.'}</span></p>; }
   const diff = d.last - d.first, all = d.months.map(x => x.off);
   return <p className={`disc-warn${diff <= -DISC_STEP ? ' worse' : ''}`}><b aria-hidden="true">⚠</b> <span>{Math.abs(diff) < DISC_STEP ? `ההנחה השתנתה בין החודשים (${Math.min(...all)}% עד ${Math.max(...all)}%)`
-    : <>ההנחה {diff < 0 ? 'ירדה' : 'עלתה'} מ-<b>{d.first}%</b> ל-<b>{d.last}%</b></>}</span></p>;
+    : <>ההנחה {diff < 0 ? 'ירדה' : 'עלתה'} מ-<b>{d.first}%</b> ל-<b>{d.last}%</b> (מ{heMonth(d.from)} ל{heMonth(d.to)})</>}</span></p>;
 }
 // The biggest price change in percent first, up or down (the number on the item's badge); then the widest gap between
 // prices. Items with one purchase, or with an unconfirmed price, come last.
@@ -79,13 +98,13 @@ export function matchItems(invoices, data) {
   }
   return [...groups.values()].map(({ by, names, ...g }) => {
     const offers = [...by.values()].map(o => ({ inv: o.inv, qty: o.qty, price: o.sum / o.qty, list: o.lists / o.qty, off: discOf(o.rows), rows: o.rows, uom: uomOf(o.rows[0].uom) })).sort((a, b) => b.inv.date.localeCompare(a.inv.date));
-    const ps = offers.map(o => o.price), min = Math.min(...ps), max = Math.max(...ps);
+    const ps = offers.map(o => o.price), ls = offers.map(o => o.list), min = Math.min(...ps), max = Math.max(...ps);
     // the change over time is between the average prices of the first and the last month
     const months = [...new Set(offers.map(o => monthOf(o.inv.date)))].sort(), from = months[0], to = months[months.length - 1];
     const avg = m => { const x = offers.filter(o => monthOf(o.inv.date) === m); return x.reduce((t, o) => t + o.price * o.qty, 0) / x.reduce((t, o) => t + o.qty, 0); };
     const all = offers.flatMap(o => o.rows), units = new Set(offers.map(o => o.uom).filter(Boolean));
     const check = offers.length < 2 || all.every(r => r.ok) ? '' : all.some(r => !r.sure && !r.ok) ? 'לא ברור מה הכמות ומה המחיר באחת החשבוניות'
-      : units.size > 1 ? `יחידות שונות: ${[...units].join(' / ')}` : max / min > FAR ? 'הפרש חריג במחיר. אולי יחידת מידה או אריזה שונה' : '';
+      : units.size > 1 ? `יחידות שונות: ${[...units].join(' / ')}` : max / min > FAR && Math.max(...ls) / Math.min(...ls) > FAR ? 'הפרש חריג במחיר. אולי יחידת מידה או אריזה שונה' : '';
     return { ...g, words: flat(`${[...names].join(' ')} ${g.sku}`), offers, disc: discounts(offers), min, max, from, to, check, extra: check ? 0 : offers.reduce((t, o) => t + (o.price - min) * o.qty, 0), change: (from === to ? ps[0] / ps[ps.length - 1] : avg(to) / avg(from)) - 1 };
   }).sort(byChange);
 }
@@ -116,7 +135,9 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
 
   const put = (id, d) => setData(m => ({ ...m, [id]: d }));
   const keep = (id, rows, basis) => { put(id, { rows, basis }); try { localStorage.setItem(`mor-cmp2-${id}`, JSON.stringify({ rows, basis })); } catch { /* the device's storage is full: kept until the app closes */ } };
-  const read = async (inv, again) => {
+  const going = useRef({});
+  const read = (inv, again) => (going.current[inv.id] ||= readNow(inv, again).finally(() => { delete going.current[inv.id]; }));
+  const readNow = async (inv, again) => {
     const s = !again && saved(`mor-cmp2-${inv.id}`);
     if (s?.rows) { put(inv.id, { rows: s.rows, basis: s.basis || 'excl' }); return; }
     put(inv.id, { busy: true });
@@ -136,6 +157,22 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
   // the owner checked an item's prices: count it from now on
   const confirm = i => i.offers.forEach(o => { const d = data[o.inv.id], at = new Set(o.rows.map(r => r.n)); keep(o.inv.id, d.rows.map((r, n) => (at.has(n) ? { ...r, ok: true } : r)), d.basis); });
   const swap = (inv, n) => { const d = data[inv.id]; keep(inv.id, d.rows.map((r, j) => (j === n ? { ...r, qty: r.unit, unit: r.qty, ok: true, at: r.at && { ...r.at, q: r.at.u, u: r.at.q } } : r)), d.basis); };
+  // every materials invoice is read in the background, so discounts are watched and items are found without choosing invoices
+  const watched = useMemo(() => list.filter(x => ids.includes(x.id) || (invKindOf(x) === 'expense' && invTopicOf(x) === 'materials')), [list, ids]);
+  const known = useRef(data); known.current = data;
+  useEffect(() => {
+    let off = false;
+    (async () => { for (const x of watched) { if (off) return; if (!known.current[x.id]) await read(x); } })();
+    return () => { off = true; };
+  }, [watched]); // eslint-disable-line
+  const unread = watched.filter(x => !data[x.id] || data[x.id].busy).length;
+  const everything = useMemo(() => {  // each supplier's catalogue numbers are its own
+    const by = new Map(); watched.forEach(x => by.set(nameOf(x), [...(by.get(nameOf(x)) || []), x]));
+    return [...by].flatMap(([name, xs]) => matchItems(xs, data).map(i => ({ ...i, name })));
+  }, [watched, data, nameOf]);
+  const history = useMemo(() => new Map(everything.map(i => [`${i.name}|${i.key}`, i])), [everything]);
+  // an item's discount over all its invoices, not only the chosen ones
+  const discFor = i => { const h = history.get(`${nameOf(i.offers[0].inv)}|${i.key}`); return h && !h.check ? h.disc : i.disc; };
   const toggle = x => setIds(a => (a.includes(x.id) ? a.filter(i => i !== x.id) : [...a, x.id]));
   const addMany = xs => setIds(a => [...a, ...xs.map(x => x.id).filter(id => !a.includes(id))]);
 
@@ -144,10 +181,10 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
   const used = between ? chosen.filter(x => [a, b].includes(monthOf(x.date))) : chosen;
   const items = useMemo(() => matchItems(used, data), [ids, data, list, a, b]); // eslint-disable-line
   const copies = copiesOf(used, data);
-  const both = items.filter(i => i.offers.length > 1 && !i.check), doubt = items.filter(i => i.check), disc = both.filter(i => i.disc.changed), diff = both.filter(i => i.max - i.min > MIN_DIFF);
+  const both = items.filter(i => i.offers.length > 1 && !i.check), doubt = items.filter(i => i.check), disc = both.filter(i => discFor(i).changed), gone = both.filter(i => discFor(i).gone), diff = both.filter(i => i.max - i.min > MIN_DIFF);
   const ups = both.filter(i => i.change >= SAME), downs = both.filter(i => i.change <= -SAME);
   const extra = diff.reduce((t, i) => t + i.extra, 0);
-  const base = show === 'check' ? doubt : show === 'disc' ? disc : show === 'up' ? ups : show === 'down' ? downs : show === 'all' ? items : both;
+  const base = show === 'check' ? doubt : show === 'disc' ? disc : show === 'gone' ? gone : show === 'up' ? ups : show === 'down' ? downs : show === 'all' ? items : both;
   const shown = base;
   const oneName = new Set(chosen.map(nameOf)).size < 2;
   const wait = todo.length + (reading ? 1 : 0);
@@ -159,8 +196,9 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
         <input id="cmp-item-q" type="search" placeholder={'חיפוש פריט לפי שם או מק"ט'} value={q} onChange={e => setQ(e.target.value)} aria-label="חיפוש פריט בכל החשבוניות" />
         {q && <button className="ghost" onClick={() => setQ('')} aria-label="ניקוי החיפוש">✕</button>}
       </div>
-      {q.trim() && <FindItem q={q} list={list} nameOf={nameOf} chosen={ids} data={data} read={read} open={setItem} />}
+      {q.trim() && <FindItem q={q} items={everything} left={unread} open={setItem} />}
       <div hidden={!!q.trim()}>
+      <DiscAlerts items={everything} left={unread} open={setItem} />
       {!picking && <>
         <div className="cmp-top"><span className="lbl">{chosen.length} חשבוניות בהשוואה</span>
           <span><button className="small" onClick={() => setPicking(true)}>הוספת חשבוניות</button> {chosen.length > 0 && <button className="ghost small" onClick={() => { setIds([]); setPicking(true); }}>ניקוי</button>}</span></div>
@@ -181,7 +219,7 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
           <div className={extra > MIN_DIFF ? 'hit' : ''}><small>שילמת יותר</small><b>{money(r2(extra))}</b><small>מול המחיר הזול, לפני מע"מ</small></div>
         </div>
         <div className="chips" role="radiogroup" aria-label="אילו פריטים להציג">
-          {[['both', `משותפים (${both.length})`], ['up', `▲ התייקרו (${ups.length})`], ['down', `▼ הוזלו (${downs.length})`], ...(disc.length ? [['disc', `⚠ ההנחה השתנתה (${disc.length})`]] : []), ...(doubt.length ? [['check', `לבדיקה (${doubt.length})`]] : []), ['all', `כל הפריטים (${items.length})`]].map(([v, t]) =>
+          {[['both', `משותפים (${both.length})`], ['up', `▲ התייקרו (${ups.length})`], ['down', `▼ הוזלו (${downs.length})`], ...(gone.length ? [['gone', `⚠ ההנחה בוטלה (${gone.length})`]] : []), ...(disc.length ? [['disc', `⚠ ההנחה השתנתה (${disc.length})`]] : []), ...(doubt.length ? [['check', `לבדיקה (${doubt.length})`]] : []), ['all', `כל הפריטים (${items.length})`]].map(([v, t]) =>
             <button key={v} role="radio" aria-checked={show === v} className={show === v ? 'on' : ''} onClick={() => setShow(v)}>{t}</button>)}
         </div>
         {!wait && !shown.length && <p className="muted">{show === 'up' && both.length ? 'אף פריט לא התייקר.' : show === 'down' && both.length ? 'אף פריט לא הוזל.' : 'אין פריטים עם אותו מק"ט ביותר מחשבונית אחת. אפשר לבדוק ב"פריטים" של כל חשבונית שהמק"טים נקראו נכון.'}</p>}
@@ -191,7 +229,7 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
           return <li key={i.key} className={`cmp-item${!cmp ? '' : i.change >= SAME ? ' went-up' : i.change <= -SAME ? ' went-down' : ''}`}>
             <div className="cmp-head"><button className="ghost cmp-open" onClick={() => setItem(i)}><b>{i.desc || 'פריט'}</b><span className="muted small">מק"ט <span dir="ltr">{i.sku}</span></span><span className="linklike small">כל החודשים והמחירים</span></button>{cmp && <Change v={i.change} big />}</div>
             {i.check && <p className="cmp-doubt">{i.check}. לוחצים על שורה כדי לראות את הפריט בחשבונית.</p>}
-            {cmp && <DiscWarn d={i.disc} />}
+            {cmp && <DiscWarn d={discFor(i)} />}
             <div className="cmp-bars">{i.offers.map((o, n) => {
               const prev = i.offers[n + 1], best = cmp && i.max - i.min > MIN_DIFF && o.price - i.min <= MIN_DIFF, off = o.off;
               return <button key={o.inv.id} className={`cmp-row cmp-offer${best ? ' best' : ''}`} onClick={() => setView({ inv: o.inv, key: i.key })}>
@@ -214,20 +252,30 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
   );
 }
 
+// Shown on the page itself: items whose discount was cancelled, or got smaller, in any of the materials invoices.
+function DiscAlerts({ items, left, open }) {
+  const [tab, setTab] = useState(''), [more, setMore] = useState(false);
+  const ok = items.filter(i => !i.check && i.offers.length > 1);
+  const gone = ok.filter(i => i.disc.gone).sort((a, b) => b.disc.gone.lost - a.disc.gone.lost || b.disc.gone.off - a.disc.gone.off);
+  const less = ok.filter(i => !i.disc.gone && i.disc.last - i.disc.first <= -DISC_STEP).sort((a, b) => (a.disc.last - a.disc.first) - (b.disc.last - b.disc.first));
+  if (!gone.length && !less.length) return left ? <p className="muted small" role="status">בודק הנחות בחשבוניות… נשארו {left}</p> : null;
+  const on = tab || (gone.length ? 'gone' : 'less'), list = on === 'gone' ? gone : less, lost = gone.reduce((t, i) => t + i.disc.gone.lost, 0);
+  return (
+    <section className="disc-alerts" aria-label="הנחות שבוטלו או ירדו">
+      <h2><span aria-hidden="true">⚠</span> {gone.length ? (gone.length === 1 ? 'בוטלה לך הנחה בפריט אחד' : `בוטלה לך הנחה ב-${gone.length} פריטים`) : (less.length === 1 ? 'ההנחה ירדה בפריט אחד' : `ההנחה ירדה ב-${less.length} פריטים`)}</h2>
+      {lost >= 1 && <p>שילמת כ-<b>{money(Math.round(lost))}</b> יותר, לפני מע"מ, מאז שההנחות בוטלו.</p>}
+      {gone.length > 0 && less.length > 0 && <div className="chips" role="radiogroup" aria-label="סוג השינוי">{[['gone', `בוטלה (${gone.length})`], ['less', `ירדה (${less.length})`]].map(([k, t]) =>
+        <button key={k} role="radio" aria-checked={on === k} className={on === k ? 'on' : ''} onClick={() => { setTab(k); setMore(false); }}>{t}</button>)}</div>}
+      <ul>{(more ? list : list.slice(0, 3)).map(i => <li key={`${i.name}|${i.key}`}><button className="ghost" onClick={() => open(i)}>
+        <span><b>{i.desc || 'פריט'}</b><small className="muted">מק"ט <span dir="ltr">{i.sku}</span> · {i.name}</small></span><span className="linklike small">פרטים</span></button><DiscWarn d={i.disc} /></li>)}</ul>
+      {list.length > 3 && <button className="linklike" onClick={() => setMore(!more)}>{more ? 'הצגת פחות' : `הצגת כל ${list.length} הפריטים`}</button>}
+      {left > 0 && <p className="muted small" role="status">עוד בודק… נשארו {left} חשבוניות</p>}
+    </section>
+  );
+}
+
 // Finding an item by name (any order of words) or catalogue number in all the materials invoices, chosen or not.
-function FindItem({ q, list, nameOf, chosen, data, read, open }) {
-  const from = useMemo(() => list.filter(x => chosen.includes(x.id) || (invKindOf(x) === 'expense' && invTopicOf(x) === 'materials')), [list, chosen]);
-  const left = from.filter(x => !data[x.id] || data[x.id].busy).length;
-  useEffect(() => {
-    let off = false;
-    (async () => { for (const x of from) { if (off) return; if (!data[x.id]) await read(x); } })();
-    return () => { off = true; };
-  }, [from]); // eslint-disable-line
-  // each supplier's catalogue numbers are its own
-  const items = useMemo(() => {
-    const by = new Map(); from.forEach(x => by.set(nameOf(x), [...(by.get(nameOf(x)) || []), x]));
-    return [...by].flatMap(([name, xs]) => matchItems(xs, data).map(i => ({ ...i, name })));
-  }, [from, data, nameOf]);
+function FindItem({ q, items, left, open }) {
   const ws = wordsIn(q), hits = items.filter(i => ws.every(w => i.words.includes(w))).sort(byChange);
   return <>
     <p className="muted small" aria-live="polite">{hits.length === 1 ? 'נמצא פריט אחד' : `נמצאו ${hits.length} פריטים`}{left ? ` · קורא עוד ${left} חשבוניות…` : ''}</p>
@@ -235,7 +283,7 @@ function FindItem({ q, list, nameOf, chosen, data, read, open }) {
     <ul className="find-list">{hits.slice(0, 80).map(i => { const n = new Set(i.offers.map(o => monthOf(o.inv.date))).size, last = i.offers[0];
       return <li key={`${i.name}|${i.key}`}><button className="ghost find-item" onClick={() => open(i)}>
         <span><b>{i.desc || 'פריט'}</b><small className="muted">מק"ט <span dir="ltr">{i.sku}</span> · {i.name}</small><small className="muted">{n === 1 ? 'חודש אחד' : `${n} חודשים`} · לאחרונה {heMonth(monthOf(last.inv.date))}</small></span>
-        <span className="find-price">{i.check ? <small>לבדיקה</small> : <><b>{money(r2(last.price))}</b>{n > 1 && <Change v={i.change} />}{i.disc.changed && <small className="find-disc">⚠ הנחה</small>}</>}</span>
+        <span className="find-price">{i.check ? <small>לבדיקה</small> : <><b>{money(r2(last.price))}</b>{n > 1 && <Change v={i.change} />}{i.disc.changed && <small className="find-disc">⚠ {i.disc.gone ? 'הנחה בוטלה' : 'הנחה'}</small>}</>}</span>
       </button></li>; })}</ul>
     {hits.length > 80 && <p className="muted small">מוצגים 80 הראשונים. עוד מילה תצמצם את הרשימה.</p>}
   </>;
@@ -254,7 +302,7 @@ function History({ item, hidden, list, nameOf, data, read, open, close }) {
     return () => { off = true; };
   }, [item?.key]); // eslint-disable-line
   const all = item ? matchItems(from, data).find(i => i.key === item.key) || item : null;
-  const bad = o => o.rows.some(r => !r.sure && !r.ok);
+  const bad = unsure, toast = useToast(), [busy, setBusy] = useState(false);
   const months = all ? [...new Set(all.offers.map(o => monthOf(o.inv.date)))].sort().map(m => {
     const offers = all.offers.filter(o => monthOf(o.inv.date) === m), good = offers.filter(o => !bad(o)), qty = good.reduce((t, o) => t + o.qty, 0);
     const avg = f => (qty ? good.reduce((t, o) => t + f(o) * o.qty, 0) / qty : null);
@@ -262,6 +310,16 @@ function History({ item, hidden, list, nameOf, data, read, open, close }) {
   }) : [];
   const known = months.filter(x => x.price != null), prices = known.map(x => x.price), min = Math.min(...prices), max = Math.max(...prices);
   const change = known.length > 1 ? known[known.length - 1].price / known[0].price - 1 : 0;
+  const report = async () => {
+    setBusy(true);
+    try {
+      const day = new Date().toLocaleDateString('en-CA'), store = [...names].join(', ');
+      const bought = [...all.offers].reverse().map(o => ({ inv: o.inv, qty: o.qty, list: o.list, off: o.off, paid: o.price, unsure: bad(o) }));
+      const said = await sharePdf(await discountPdf({ desc: all.desc, sku: all.sku, store, cut: all.disc.cut, bought, vat: VAT, day }), `הנחה ${all.sku} ${store}`);
+      if (said) toast(said);
+    } catch (e) { toast(e.message || 'הפקת הדוח נכשלה'); }
+    setBusy(false);
+  };
   return (
     <Sheet open={!!item && !hidden} onClose={hidden ? () => {} : close} label="הפריט לפי חודשים">
       {all && <>
@@ -274,13 +332,17 @@ function History({ item, hidden, list, nameOf, data, read, open, close }) {
           {known.length > 1 && <><div><small>הכי זול</small><b>{money(r2(min))}</b></div><div><small>הכי יקר</small><b>{money(r2(max))}</b></div><Change v={change} big /></>}
         </div>
         {!all.check && <DiscWarn d={all.disc} />}
+        <div className="hist-report">
+          <button className="primary" disabled={busy || left > 0 || !!all.check} onClick={report}>{busy ? 'מכין…' : 'דוח הפרש כספי (PDF)'}</button>
+          <span className="muted small">{all.check ? 'הדוח ייפתח אחרי שהמחירים יאושרו ב"לבדיקה".' : left > 0 ? 'הדוח יהיה מוכן כשכל החשבוניות ייקראו.' : all.disc.cut ? `הפרש: ${money(all.disc.cut.lost)} לפני מע"מ` : 'ההנחה בפריט הזה לא ירדה ולא בוטלה.'}</span>
+        </div>
         <ol className="hist">{[...months].reverse().map(x => {
           const prev = known[known.findIndex(k => k.m === x.m) - 1], dm = all.disc.months.find(d => d.m === x.m), off = dm?.off || 0;
           return <li key={x.m} className={known.length > 1 && x.price != null && max - min > MIN_DIFF && x.price - min <= MIN_DIFF ? 'best' : ''}>
             <div className="hist-row"><span><b>{heMonth(x.m)}</b><small className="muted">כמות: {x.qty || x.offers.reduce((t, o) => t + o.qty, 0)}</small></span>
               <span className="cmp-prices"><b>{x.price == null ? 'לבדיקה' : money(r2(x.price))}</b>{x.price != null && <small className="muted">{off > 0 ? `ליחידה ${money(r2(x.list))} · הנחה ${off}%` : 'בלי הנחה'}</small>}</span>
               <span className="cmp-tag">{prev && x.price != null && <Change v={x.price / prev.price - 1} />}</span></div>
-            {dm?.was != null && <p className={`disc-warn${dm.off < dm.was ? ' worse' : ''}`}><b aria-hidden="true">⚠</b> <span>ההנחה {dm.off < dm.was ? 'ירדה' : 'עלתה'} מ-<b>{dm.was}%</b> ל-<b>{dm.off}%</b> מאז החודש הקודם</span></p>}
+            {dm?.was != null && <p className={`disc-warn${dm.off < dm.was ? ' worse' : ''}`}><b aria-hidden="true">⚠</b> <span>{dm.off < DISC_STEP ? <><b>ההנחה בוטלה</b>, בחודש הקודם הייתה {dm.was}%</> : dm.was < DISC_STEP ? <>נוספה הנחה של <b>{dm.off}%</b></> : <>ההנחה {dm.off < dm.was ? 'ירדה' : 'עלתה'} מ-<b>{dm.was}%</b> ל-<b>{dm.off}%</b> מאז החודש הקודם</>}</span></p>}
             {x.offers.map(o => <button key={o.inv.id} className="ghost hist-inv" onClick={() => open(o.inv)}><span>חשבונית {dmy(o.inv.date)}{bad(o) ? ' · לא ודאי' : ''}</span><span>{x.offers.length > 1 ? `${money(r2(o.price))} · ` : ''}הצגה ‹</span></button>)}
           </li>; })}</ol>
         {failed > 0 && <p className="muted small">{failed === 1 ? 'חשבונית אחת לא נקראה.' : `${failed} חשבוניות לא נקראו.`}</p>}
