@@ -75,6 +75,16 @@ export default function Invoices({ profile }) {
     }
     setBusy(''); load(); toast(files.length === 1 ? 'החשבונית נוספה' : `${files.length} חשבוניות נוספו`);
   };
+  const follow = followed(raw, rules), followIds = new Set(follow.items.map(x => x.id));
+  const choose = async name => { try { await store.saveSupplierRules([BALANCE_KEY], { name, topic: '', kind: '' }); setRules(r => ({ ...r, [BALANCE_KEY]: { name } })); } catch (e) { toast(e.message || 'השמירה נכשלה'); } };
+  // paid / not paid: shown at once, and put back if saving failed
+  const pay = async (items, day) => {
+    const old = new Map(items.map(x => [x.id, x.paidAt || '']));
+    const put = f => setList(l => l.map(x => (old.has(x.id) ? { ...x, paidAt: f(x) } : x)));
+    put(() => day || '');
+    try { await store.setPaid(items, day); toast(day ? (items.length === 1 ? 'סומן כשולם' : `${items.length} חשבוניות סומנו כשולמו`) : 'סומן כלא שולם'); }
+    catch (e) { put(x => old.get(x.id)); toast(e.message || 'השמירה נכשלה'); }
+  };
   const show = async inv => { try { const b = await store.invoiceBlob(inv); setView({ inv, url: URL.createObjectURL(b) }); } catch (x) { toast(x.message); } };
   const closeView = () => { if (view) URL.revokeObjectURL(view.url); setView(null); };
 
@@ -175,6 +185,7 @@ export default function Invoices({ profile }) {
                     <b>{ruleFor(x, rules)?.name || x.supplier || x.fileName}</b>
                     <span className="muted small">{shortDate(x.date)}{x.amount != null ? ` · ${money(x.amount)}` : ''} · {invTopic(invTopicOf(x))[1]}{invKindOf(x) === 'income' ? ' · הכנסה' : invKindOf(x) === 'other' ? ' · לא חשבונית' : ''}{x.usage ? ` · ${usageText(x.usage)}` : ''}{x.subject ? ` · ${x.subject}` : ''}</span>
                   </button>
+                  {followIds.has(x.id) && <PaidBtn inv={x} pay={pay} />}
                   <button className="ghost" onClick={() => setEdit(x)} aria-label={`עריכת ${x.supplier || x.fileName}`}>✎</button>
                 </li>
               ))}
@@ -187,6 +198,7 @@ export default function Invoices({ profile }) {
         </div>}
         {kind === 'income' && <p className="muted small kind-note">מסמכים שהפקת בחשבונית ירוקה (מורנינג) ועותק שלהם הגיע למייל. הם לא נכללים בהוצאות. ספק ששולח לך דרך חשבונית ירוקה מגיע לכאן גם הוא: פותחים ✎ ומעבירים להוצאות.</p>}
         {kind === 'income' && !list.length && <div className="empty">עוד אין כאן מסמכים מחשבונית ירוקה.</div>}
+        {kind === 'expense' && <StoreBalance store={follow} pay={pay} show={show} choose={choose} />}
         {raw.length > 0 && <OwnerNumber list={raw} rules={rules} onDone={load} />}
         {raw.length > 0 && <Recurring list={raw} />}
         {raw.length > 0 && <div className="row-gap" style={{ margin: '0 0 8px', alignItems: 'center' }}>
@@ -238,6 +250,7 @@ export default function Invoices({ profile }) {
                           <b>{by === 'sender' ? `${shortDate(x.date)} · ${x.subject || x.fileName}` : (x.supplier || x.fileName)}</b>
                           <span className="muted small">{shortDate(x.date)}{x.amount != null ? ` · ${money(x.amount)}` : ''}{x.usage ? ` · ${usageText(x.usage)}` : ''}{by === 'topic' && x.subject ? ` · ${x.subject}` : ''}</span>
                         </button>
+                        {followIds.has(x.id) && <PaidBtn inv={x} pay={pay} />}
                         <button className="ghost" onClick={() => setEdit(x)} aria-label={`עריכת ${x.supplier || x.fileName}`}>✎</button>
                         <DeleteBtn items={[x]} label={x.subject || x.supplier || x.fileName} onDone={load} />
                       </li>
@@ -270,6 +283,7 @@ export default function Invoices({ profile }) {
                         <b>{x.supplier || x.fileName}</b>
                         <span className="muted small">{invTopic(invTopicOf(x))[2]} {shortDate(x.date)}{x.amount != null ? ` · ${money(x.amount)}` : ''}{x.usage ? ` · ${usageText(x.usage)}` : ''}{!x.dateChecked ? ' · קורא תאריך…' : ''}{x.source === 'upload' ? ' · הועלה ידנית' : ''}</span>
                       </button>
+                      {followIds.has(x.id) && <PaidBtn inv={x} pay={pay} />}
                       <button className="ghost" onClick={() => setEdit(x)} aria-label={`עריכת חשבונית ${x.no}`}>✎</button>
                       <DeleteBtn items={[x]} label={`חשבונית ${x.no}`} onDone={load} />
                     </li>
@@ -290,7 +304,7 @@ export default function Invoices({ profile }) {
         {view && <>
           <h3>{view.inv.supplier || view.inv.fileName}</h3>
           <iframe className="pdf" title="החשבונית" src={view.url} />
-          <div className="row-gap"><a className="btn" href={view.url} download={view.inv.fileName || 'invoice.pdf'}>הורדה</a><button className="ghost" onClick={closeView}>סגירה</button></div>
+          <div className="row-gap">{followIds.has(view.inv.id) && <PaidBtn inv={raw.find(x => x.id === view.inv.id) || view.inv} pay={pay} />}<a className="btn" href={view.url} download={view.inv.fileName || 'invoice.pdf'}>הורדה</a><button className="ghost" onClick={closeView}>סגירה</button></div>
         </>}
       </Sheet>
       <EditInvoice inv={edit} all={raw} onClose={() => setEdit(null)} onDone={load} />
@@ -299,6 +313,54 @@ export default function Invoices({ profile }) {
 }
 
 const Head = ({ n }) => <header className="top"><div className="bar"><div><h1>חשבוניות</h1><p>{n ? (n === 1 ? 'חשבונית אחת החודש' : `${n} חשבוניות החודש`) : 'נאספות מהמייל ונשלחות לרואה החשבון כל חודש'}</p></div></div></header>;
+
+// Paid or not: one tap marks it, another tap takes it back. Shown on the invoices of the store being followed.
+function PaidBtn({ inv, pay }) {
+  const on = !!inv.paidAt;
+  return <button className={`paid-btn${on ? ' on' : ''}`} aria-pressed={on} onClick={() => pay([inv], on ? null : today())}
+    aria-label={on ? `שולם ב-${shortDate(inv.paidAt)}. ביטול הסימון` : 'לא שולם. סימון כשולם'}>{on ? '✓ שולם' : 'לא שולם'}</button>;
+}
+
+// The store whose payments are followed: the one the owner chose, or else the materials supplier with the most invoices.
+// The choice is kept with the supplier list, so it is the same on every device.
+const BALANCE_KEY = 'balance:store';
+export function followed(list, rules) {
+  const names = folderNamesOf(list, rules), n = {}, mat = {};
+  list.forEach(x => { if (invKindOf(x) !== 'expense') return; const k = names[x.id]; n[k] = (n[k] || 0) + 1; if (invTopicOf(x) === 'materials') mat[k] = (mat[k] || 0) + 1; });
+  const all = Object.keys(n).sort((a, b) => a.localeCompare(b, 'he')), saved = rules[BALANCE_KEY]?.name;
+  const name = n[saved] ? saved : Object.keys(mat).sort((a, b) => mat[b] - mat[a] || a.localeCompare(b, 'he'))[0] || '';
+  return { name, all, items: name ? list.filter(x => invKindOf(x) === 'expense' && names[x.id] === name).sort((a, b) => a.date.localeCompare(b.date)) : [] };
+}
+// A credit note is taken off what is owed.
+const isCredit = x => /זיכוי|credit note/i.test(`${x.subject || ''} ${x.fileName || ''}`);
+const owedOf = x => (isCredit(x) ? -Math.abs(x.amount || 0) : x.amount || 0);
+const owed = xs => xs.reduce((t, x) => t + owedOf(x), 0);
+function StoreBalance({ store: { name, all, items }, pay, show, choose }) {
+  const [open, setOpen] = useState(false), [until, setUntil] = useState(''), [paidToo, setPaidToo] = useState(false);
+  if (!all.length) return null;
+  const due = items.filter(x => !x.paidAt), noAmount = due.filter(x => x.amount == null).length, shown = paidToo ? items : due;
+  const months = [...new Set(due.map(x => x.date.slice(0, 7)))], upTo = months.includes(until) ? until : months[months.length - 1];
+  const part = due.filter(x => x.date.slice(0, 7) <= upTo);
+  return (
+    <section className="balance" aria-label="יתרה לתשלום">
+      <button className="ghost balance-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span><b>יתרה לתשלום{name ? `: ${name}` : ''}</b><small className="muted">{!name ? 'צריך לבחור חנות' : !due.length ? 'הכול שולם' : due.length === 1 ? 'חשבונית אחת לא שולמה' : `${due.length} חשבוניות לא שולמו`} · {open ? 'סגירה ▲' : 'פירוט ▼'}</small></span><b className="balance-sum">{money(owed(due))}</b>
+      </button>
+      {open && <>
+        <label>החנות<select value={name} onChange={e => choose(e.target.value)}>{!name && <option value="">בחירה</option>}{all.map(n => <option key={n} value={n}>{n}</option>)}</select></label>
+        <ul className="inv-list">{shown.map(x => <li key={x.id}>
+          <button className="ghost inv-main" onClick={() => show(x)}><b>{shortDate(x.date)}{isCredit(x) ? ' · זיכוי' : ''}</b><span className="muted small">{x.amount == null ? 'בלי סכום' : money(owedOf(x))}{x.subject ? ` · ${x.subject}` : ''}</span></button>
+          <PaidBtn inv={x} pay={pay} /></li>)}</ul>
+        {items.length > due.length && <button className="linklike small" onClick={() => setPaidToo(!paidToo)}>{paidToo ? 'הסתרת חשבוניות ששולמו' : `הצגת ${items.length - due.length} ששולמו`}</button>}
+        {due.length > 1 && <div className="pay-until">
+          <label>שולמו עד סוף<select value={upTo} onChange={e => setUntil(e.target.value)}>{months.map(m => <option key={m} value={m}>{monthName(m)}</option>)}</select></label>
+          <button className="pri" onClick={() => pay(part, today())}>סימון {part.length === 1 ? 'חשבונית אחת' : `${part.length} חשבוניות`} כשולמו ({money(owed(part))})</button>
+        </div>}
+      </>}
+      {noAmount > 0 && <p className="muted small">{noAmount === 1 ? 'חשבונית אחת בלי סכום לא נכללת ביתרה.' : `${noAmount} חשבוניות בלי סכום לא נכללות ביתרה.`} אפשר להוסיף סכום ב-✎.</p>}
+    </section>
+  );
+}
 
 function EditInvoice({ inv, all, onClose, onDone }) {
   const toast = useToast();

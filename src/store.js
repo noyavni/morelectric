@@ -390,7 +390,7 @@ export function inboxAddress(profile) {
   const [user, domain] = base.split('@'); return `${user}+${profile.inboxToken}@${domain}`;
 }
 const invFromRow = r => ({ id: r.id, date: r.invoice_date, dateChecked: r.date_checked, supplier: r.supplier || '', subject: r.subject || '', amount: r.amount != null ? +r.amount : null,
-  path: r.file_path, fileName: r.file_name || '', source: r.source, receivedAt: r.received_at, topic: r.topic || '', sender: r.sender || '', kind: r.kind || '', manual: !!r.manual, emailDate: r.email_date || '', taxId: r.tax_id || '', logos: (r.logo_hash || '').split(',').filter(Boolean), usage: r.usage || null });
+  path: r.file_path, fileName: r.file_name || '', source: r.source, receivedAt: r.received_at, topic: r.topic || '', sender: r.sender || '', kind: r.kind || '', manual: !!r.manual, emailDate: r.email_date || '', taxId: r.tax_id || '', logos: (r.logo_hash || '').split(',').filter(Boolean), usage: r.usage || null, paidAt: r.paid_at || '' });
 const DEMO_INV = [['חשמל ישיר בע״מ', 'Hashmal Yashir Ltd', 1250, -38], ['פז דלק', 'Paz Fuel', 420, -33], ['סלקום', 'Cellcom', 89.9, -29], ['אוניברסל כלים', 'Universal Tools', 760, -24],
   ['ביטוח ישיר', 'Direct Insurance', 310, -20], ['חשמל ישיר בע״מ', 'Hashmal Yashir Ltd', 2180, -12], ['פז דלק', 'Paz Fuel', 455, -6], ['סלקום', 'Cellcom', 89.9, -2]];
 async function seedDemoInvoices() {
@@ -469,6 +469,15 @@ export async function saveInvoice(inv) {
   if (error && /usage/.test(error.message)) { delete row.usage; ({ error } = Object.keys(row).length ? await sb.from('invoices').update(row).eq('id', inv.id) : { error: null }); }
   if (error && /kind|manual|sender|topic|tax_id|logo_hash/.test(error.message)) { ['kind', 'manual', 'topic', 'tax_id', 'logo_hash'].forEach(k => delete row[k]); ({ error } = Object.keys(row).length ? await sb.from('invoices').update(row).eq('id', inv.id) : { error: null }); }
   if (error) throw error;
+}
+// Marks invoices as paid on a day, or as not paid (day = null).
+export async function setPaid(items, day) {
+  const ids = items.map(x => x.id);
+  if (!sb) { local.invoices = (local.invoices || []).map(x => (ids.includes(x.id) ? { ...x, paidAt: day || '' } : x)); saveLocal(); return; }
+  for (let i = 0; i < ids.length; i += 200) {
+    const { error } = await sb.from('invoices').update({ paid_at: day || null }).in('id', ids.slice(i, i + 200));
+    if (error) throw new Error(/paid_at/.test(error.message) ? 'סימון תשלומים עוד לא הופעל במסד הנתונים (paid.sql)' : error.message);
+  }
 }
 export async function deleteInvoice(inv) {
   if (!sb) { local.invoices = (local.invoices || []).filter(x => x.id !== inv.id); saveLocal(); idbDo('readwrite', s => s.delete(inv.path)).catch(() => {}); return; }

@@ -101,6 +101,7 @@ alter table invoices add column if not exists sender text;   -- the email addres
 alter table invoices add column if not exists kind text;
 alter table invoices add column if not exists email_date date;
 alter table invoices add column if not exists tax_id text;
+alter table invoices add column if not exists paid_at date;  -- when the owner paid it; empty = not paid yet
 alter table invoices add column if not exists logo_hash text;  -- fingerprints of the logos in the PDF, to know the supplier by its logo  -- the supplier's ח.פ / ע.מ, read from the PDF
 -- The owner's supplier list: by ח.פ (or by name), which category each supplier belongs to. Applied to all its files.
 create table if not exists supplier_rules (
