@@ -57,8 +57,8 @@ const text = async (r: Response | null) => (r && r.ok ? (await r.text()).slice(0
 const strip = (h: string) => h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/g, ' ').replace(/&quot;|&#34;/g, '"').replace(/&amp;/g, '&').replace(/&#8362;|&#x20aa;/gi, '₪').replace(/\s+/g, ' ');
 
 // Whether the shown price includes VAT, from the words near it on the page (or the whole page when it says it once).
-const INCL = /כולל\s*מע["״'׳]?מ|כולל\s*מס|מחיר(?:ים)?\s*כוללי?ם?\s*מע|incl(?:uding|\.)?\s*VAT|VAT\s*incl/i;
-const EXCL = /לא\s*כולל\s*מע["״'׳]?מ|ללא\s*מע["״'׳]?מ|לפני\s*מע["״'׳]?מ|\+\s*מע["״'׳]?מ|בתוספת\s*מע["״'׳]?מ|excl(?:uding|\.)?\s*VAT|\+\s*VAT|before\s*VAT/i;
+const INCL = /כולל(?:ים|ת)?\s*(?:את\s*)?ה?מע["״'׳]?מ|כולל\s*מס|מחיר(?:ים)?\s*כוללי?ם?\s*מע|incl(?:uding|\.)?\s*VAT|VAT\s*incl/i;
+const EXCL = /לא\s*כולל(?:ים|ת)?\s*(?:את\s*)?ה?מע["״'׳]?מ|ללא\s*מע["״'׳]?מ|לפני\s*מע["״'׳]?מ|\+\s*מע["״'׳]?מ|בתוספת\s*מע["״'׳]?מ|excl(?:uding|\.)?\s*VAT|\+\s*VAT|before\s*VAT/i;
 function vatOf(page: string, near?: string): 'incl' | 'excl' | '' {
   for (const t of [near || '', page]) {
     const e = EXCL.test(t), i = INCL.test(t.replace(new RegExp(EXCL.source, 'gi'), ' '));
@@ -73,11 +73,11 @@ const hasSku = (s: string, sku: string) => key(s).includes(sku) && sku.length >=
 const hidden = /התחבר(?:ו)?\s*(?:לצפייה|כדי לראות)\s*ב?מחיר|צרו?\s*קשר\s*לקבלת\s*מחיר|מחיר\s*לפי\s*בקשה|call\s*for\s*price/i;
 
 // The product page: JSON-LD Product offers first, then the shop's price markup.
-async function readProduct(url: string, sku: string, d: { store: string; domain: string }, via: string): Promise<Hit | null> {
+async function readProduct(url: string, sku: string, d: { store: string; domain: string }, via: string, skuKnown = false): Promise<Hit | null> {
   const html = await text(await get(url));
   if (!html) return null;
   const plain = strip(html);
-  if (!hasSku(plain, sku) && !hasSku(html, sku)) return null;
+  if (!skuKnown && !hasSku(plain, sku) && !hasSku(html, sku)) return null;
   if (hidden.test(plain)) return null;
   let title = (html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || html.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/<[^>]+>/g, '').trim();
   let price = 0, vatLd: 'incl' | 'excl' | '' = '';
@@ -97,6 +97,14 @@ async function readProduct(url: string, sku: string, d: { store: string; domain:
     } catch { /* not JSON */ }
     if (price) break;
   }
+  // Magento: the final price, and its "including / excluding tax" boxes when the shop shows them
+  let vatMg: 'incl' | 'excl' | '' = '';
+  {
+    const inc = html.match(/price-including-tax[^>]*>[\s\S]{0,300}?data-price-amount=["']([\d.]+)/i), exc = html.match(/price-excluding-tax[^>]*>[\s\S]{0,300}?data-price-amount=["']([\d.]+)/i);
+    if (inc && money(inc[1])) { price = money(inc[1]); vatMg = 'incl'; }
+    else if (exc && money(exc[1])) { price = money(exc[1]); vatMg = 'excl'; }
+    else if (!price) { const f = html.match(/data-price-type=["']finalPrice["'][^>]*data-price-amount=["']([\d.]+)|data-price-amount=["']([\d.]+)["'][^>]*data-price-type=["']finalPrice/i); if (f) price = money(f[1] || f[2]); }
+  }
   if (!price) {  // shop markup: WooCommerce / Magento / meta tags
     const m = html.match(/<meta[^>]+(?:itemprop|property)=["'](?:price|product:price:amount)["'][^>]+content=["']([\d.,]+)/i)
       || html.match(/class=["'][^"']*(?:woocommerce-Price-amount|price-final|product-price|price)[^"']*["'][^>]*>[\s\S]{0,120}?([\d,]+\.\d{2})/i);
@@ -106,7 +114,7 @@ async function readProduct(url: string, sku: string, d: { store: string; domain:
   // the words right around the price decide VAT; else structured data; else a single statement on the page
   const at = plain.search(new RegExp(String(price.toFixed(2)).replace('.', '\\.') + '|' + price.toLocaleString('en-US', { minimumFractionDigits: 2 }).replace(/[.,]/g, '\\$&')));
   const near = at >= 0 ? plain.slice(Math.max(0, at - 90), at + 120) : '';
-  const vat = vatOf('', near) || vatLd || vatOf(plain);
+  const vat = vatMg || vatOf('', near) || vatLd || vatOf(plain);
   if (!vat) return null;
   return { ...d, title: title.slice(0, 160), price, vat, url, via };
 }
@@ -136,15 +144,39 @@ async function searchStore(d: { store: string; domain: string }, sku: string, de
       if (j?.resources) return { ...d, why: list.length ? 'לא נמצא מחיר ברור' : 'לא נמצא באתר' };
     }
   }
-  // 3. the shop's search page: product links from the results, then each product page
-  for (const path of [`/?s=${q}&post_type=product`, `/search?q=${q}`, `/catalogsearch/result/?q=${q}`, `/search/?q=${q}`, `/?s=${q}`]) {
+  // 3. Magento: the store code and the search form's address come from the home page (e.g. /b2c/catalogsearch/result/)
+  const home = await text(await get(base + '/'));
+  const action = home.match(/<form[^>]+action=["']([^"']*catalogsearch\/result[^"']*)["']/i)?.[1];
+  const magento = !!action || /Magento|mage\/|requirejs-config|data-mage-init/i.test(home);
+  if (magento) {
+    const searchUrl = action ? new URL(action, base) : new URL('/catalogsearch/result/', base);
+    const prefix = searchUrl.pathname.replace(/catalogsearch\/result\/?$/, '');  // e.g. /b2c/
+    const code = prefix.replace(/\//g, '');
+    const gq = `{products(search:${JSON.stringify(sku)},pageSize:5){items{sku name url_key url_suffix}}}`;
+    for (const gpath of [`${prefix}graphql`, '/graphql']) {
+      const r = await get(`${base}${gpath}?query=${encodeURIComponent(gq)}`);
+      if (!r?.ok || !/json/.test(r.headers.get('content-type') || '')) continue;
+      const items = (await r.json().catch(() => null))?.data?.products?.items;
+      if (!Array.isArray(items)) continue;
+      const exact = items.find((p: any) => key(p.sku) === sku), p = exact || items.find((p: any) => hasSku(`${p.sku} ${p.name}`, sku));
+      if (!p) break;  // the shop answered: try its search page too (another number field may hold it)
+      for (const u of [`${base}${prefix}${p.url_key}${p.url_suffix ?? '.html'}`, `${base}/${p.url_key}${p.url_suffix ?? '.html'}`]) {
+        const h = await readProduct(u, sku, d, 'magento', !!exact); if (h) return h;
+      }
+      return { ...d, why: 'נמצא באתר, אבל לא כתוב בו אם המחיר כולל מע"מ' };
+    }
+    if (code) note(`${d.domain}`, `Magento, קוד חנות ${code}`);
+  }
+  // 4. the shop's search page: product links from the results, then each product page
+  const formPath = action ? new URL(action, base).pathname + `?q=${q}` : '';
+  for (const path of [...(formPath ? [formPath] : []), `/?s=${q}&post_type=product`, `/search?q=${q}`, `/catalogsearch/result/?q=${q}`, `/search/?q=${q}`, `/?s=${q}`]) {
     const r = await get(base + path), html = await text(r);
     if (!html) continue;
     if (r?.url && new URL(r.url).pathname !== new URL(base + path).pathname && hasSku(html, sku)) {  // redirected straight to the product
       const h = await readProduct(r.url, sku, d, 'search'); if (h) return h;
     }
     const links = [...new Set([...html.matchAll(/href=["']([^"'#]+)["']/gi)].map(m => m[1])
-      .filter(u => /\/(product|products|item|p|catalog|shop)\/|[?&](product|p|id)=|\.html$/i.test(u)).map(u => { try { return new URL(u, base).href; } catch { return ''; } })
+      .filter(u => /\/(product|products|item|p|catalog|shop)\/|[?&](product|p|id)=|\.html(?:\?|$)/i.test(u) && !/catalogsearch|\/customer\/|\/checkout\/|\/cms\//i.test(u)).map(u => { try { return new URL(u, base).href; } catch { return ''; } })
       .filter(u => u && new URL(u).hostname.replace(/^www\./, '') === d.domain.replace(/^www\./, '')))];
     // links whose text or address carries the item number come first
     links.sort((a, b) => Number(hasSku(b, sku)) - Number(hasSku(a, sku)));
