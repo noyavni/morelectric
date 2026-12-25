@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as store from '../store.js';
+import * as lock from '../lock.js';
 import { copy, useToast } from '../components.jsx';
 import { DAY_NAMES, DEFAULT_HOURS, hh, slugify, waLink, uid } from '../util.js';
 
@@ -79,6 +80,7 @@ export default function Settings({ profile, setProfile, onSaved, onboarding, rel
               <a className="btn" href={url} target="_blank" rel="noopener">תצוגה מקדימה</a>
             </div>
             <PushSetup />
+            <LockSetup />
             <MorningConnect />
             <WhatsAppConnect />
             <h2 style={{ marginTop: 28 }}>חשבון</h2>
@@ -274,6 +276,30 @@ function PushSetup() {
           <button className="ghost" disabled={busy} onClick={() => run(store.pushOff)}>כיבוי במכשיר הזה</button>
         </div>
       </> : <button className="pri" disabled={busy} onClick={() => run(async () => { await store.pushOn(); toast('ההתראות הופעלו'); })}>{busy ? 'מפעיל…' : 'הפעלת התראות במכשיר הזה'}</button>}
+    {err && <p className="err">{err}</p>}
+  </>;
+}
+
+// Face ID / fingerprint lock for this phone
+function LockSetup() {
+  const toast = useToast();
+  const [ok, setOk] = useState(null), [on, setOn] = useState(lock.lockOn()), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(() => { lock.lockSupported().then(setOk); }, []);
+  const enable = async () => {
+    setBusy(true); setErr('');
+    try { await lock.enableLock(); setOn(true); toast(`הנעילה ב-${lock.lockName} הופעלה`); }
+    catch (e) { setErr(e?.name === 'NotAllowedError' ? 'הזיהוי בוטל. נסה שוב.' : e?.message || 'ההפעלה נכשלה'); }
+    setBusy(false);
+  };
+  return <>
+    <h2 style={{ marginTop: 28 }}>נעילה ב-{lock.lockName}</h2>
+    <p className="muted">בכל פתיחה של המערכת, ואחרי דקה ברקע, הטלפון מזהה אותך לפני שהיומן נפתח. הזיהוי נעשה בטלפון עצמו, ושום דבר ממנו לא נשלח.</p>
+    {ok === null ? <p className="muted">בודק…</p>
+      : !ok ? <p className="muted small">{lock.isIOS && !(matchMedia('(display-mode: standalone)').matches || navigator.standalone) ? 'פותחים את המערכת מהאייקון במסך הבית ומפעילים כאן.' : 'במכשיר או בדפדפן הזה אין זיהוי פנים או טביעת אצבע.'}</p>
+      : on ? <>
+        <p><span className="qs ok">✓ פעיל בטלפון הזה</span></p>
+        <button className="ghost" onClick={() => { lock.disableLock(); setOn(false); toast('הנעילה כובתה'); }}>כיבוי הנעילה</button>
+      </> : <button className="pri" disabled={busy} onClick={enable}>{busy ? 'מזהה…' : `הפעלת נעילה ב-${lock.lockName}`}</button>}
     {err && <p className="err">{err}</p>}
   </>;
 }

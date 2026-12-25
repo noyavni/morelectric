@@ -10,6 +10,8 @@ import Login from './screens/Login.jsx';
 import Quote from './screens/Quote.jsx';
 import Transfer from './screens/Transfer.jsx';
 import Invoices from './screens/Invoices.jsx';
+import * as lock from './lock.js';
+import { LogoMark } from './components.jsx';
 
 // Routes live in the hash so the app works on any static host: #/, #/requests, #/clients, #/settings, #/book/<slug>, #/quote/<token>, #/transfer/<token>
 const readRoute = () => (location.hash.replace(/^#\/?/, '') || 'calendar').split('/');
@@ -49,11 +51,15 @@ function Owner({ page }) {
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', seen); };
   }, [user, profile]);
 
+  const [locked, setLocked] = useState(lock.isLocked);
+  useEffect(() => lock.watchAway(() => setLocked(true)), []);
+  useEffect(() => { if (user === null) { lock.markUnlocked(); setLocked(false); } }, [user]);  // a password login is enough
   // the loading screen in index.html covers this wait: signed in (40→65%), profile (65→85%), the day's jobs (100%)
   useEffect(() => { if (user !== undefined) window.splash?.(user ? 65 : 100); }, [user]);
   useEffect(() => { if (profile !== undefined) window.splash?.(profile ? 85 : 100); }, [profile]);
   if (user === undefined || (user && profile === undefined)) return null;
   if (!user) return <Login />;
+  if (locked) return <LockScreen onOpen={() => setLocked(false)} />;
   if (!profile) return <Settings onboarding profile={null} onSaved={setProfile} />;
 
   const pending = jobs.filter(j => j.status === 'pending').length;
@@ -75,6 +81,34 @@ function Owner({ page }) {
           </a>
         ))}
       </nav>
+    </div>
+  );
+}
+
+// Shown when the Face ID lock is on: asks the phone to recognise the owner, or falls back to the password.
+function LockScreen({ onOpen }) {
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const go = async auto => {
+    setBusy(true); setErr('');
+    try { await lock.unlock(); onOpen(); }
+    catch (e) { if (auto !== true) setErr(e?.name === 'NotAllowedError' ? 'הזיהוי בוטל או לא הצליח. נסה שוב.' : 'הזיהוי לא זמין כרגע. אפשר להיכנס עם סיסמה.'); }
+    setBusy(false);
+  };
+  useEffect(() => {  // ask as soon as the loading screen has gone
+    const t = setInterval(() => { if (!document.getElementById('splash')) { clearInterval(t); go(true); } }, 150);
+    return () => clearInterval(t);
+  }, []); // eslint-disable-line
+  const withPassword = async () => { lock.disableLock(); await store.signOut(); };
+  return (
+    <div className="lock">
+      <LogoMark size={84} />
+      <h1>MOR ELECTRIC</h1>
+      <button className="pri" disabled={busy} onClick={() => go()}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 15.5a3.5 3.5 0 0 0 5 0"/></svg>
+        {busy ? 'מזהה…' : `כניסה עם ${lock.lockName}`}
+      </button>
+      {err && <p className="err" role="alert">{err}</p>}
+      <button className="ghost small" onClick={withPassword}>כניסה עם סיסמה במקום</button>
     </div>
   );
 }
