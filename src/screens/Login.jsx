@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { isIOS } from '../lock.js';
 import * as store from '../store.js';
 import { Logo } from '../components.jsx';
 
@@ -14,6 +15,17 @@ export default function Login() {
     return q.get('error_description') ? 'הקישור לא עבד או שפג תוקפו. שלחו קישור חדש.' : '';
   });
   const [busy, setBusy] = useState(false);
+  const emailRef = useRef(null), formRef = useRef(null);
+  const faceLogin = async auto => {
+    setErr(''); setBusy(true);
+    try { await store.passkeyLogin(); }
+    catch (x) {
+      if (auto !== true) setErr(x?.name === 'NotAllowedError' ? (store.passkeyHere() ? 'הזיהוי בוטל או לא הצליח. נסה שוב.' : 'בטלפון הזה עוד לא הופעלה כניסה עם Face ID. נכנסים פעם אחת עם מייל וסיסמה ומפעילים בהגדרות.') : x?.message || 'הכניסה נכשלה');
+    }
+    setBusy(false);
+  };
+  // this phone has a passkey: ask for the face right away (the password form stays as a fallback)
+  useEffect(() => { if (store.passkeyHere()) { const t = setInterval(() => { if (!document.getElementById('splash')) { clearInterval(t); faceLogin(true); } }, 150); return () => clearInterval(t); } }, []); // eslint-disable-line
   const run = fn => async e => { e.preventDefault(); setErr(''); setBusy(true); try { await fn(); } catch (x) { setErr(/rate limit/i.test(x.message || '') ? 'נשלחו יותר מדי מיילים בשעה האחרונה. נסו שוב מאוחר יותר, או היכנסו עם סיסמה.' : x.message || 'משהו השתבש, נסו שוב'); } setBusy(false); };
   return (
     <div className="center">
@@ -21,11 +33,22 @@ export default function Login() {
       <h1 style={{ fontSize: 34 }}>היומן שלך</h1>
       <p className="muted">יומן עבודות ותורים לבעלי מקצוע עצמאיים.</p>
       {!byLink ? (
-        <form onSubmit={run(() => store.signInPassword(email.trim(), password))}>
+        <form ref={formRef} method="post" action="#" name="login" onSubmit={run(() => store.signInPassword(email.trim(), password))}>
+          <button type="button" className="faceid wide" disabled={busy} onClick={() => faceLogin()}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 15.5a3.5 3.5 0 0 0 5 0"/></svg>
+            {isIOS ? 'כניסה עם Face ID' : 'כניסה עם סיסמה שמורה'}
+          </button>
+          <p className="muted small faceid-help">{store.passkeyHere() ? 'הטלפון יזהה אותך ויכניס אותך ישר, בלי מייל וסיסמה.' : 'בפעם הראשונה נכנסים עם מייל וסיסמה, ובהגדרות מפעילים "כניסה עם Face ID". מהפעם הבאה מספיק זיהוי.'}</p>
+          <div className="or"><span>או עם מייל וסיסמה</span></div>
           <label htmlFor="p-email">אימייל</label>
-          <input id="p-email" type="email" dir="ltr" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} />
+          <input ref={emailRef} id="p-email" name="username" type="email" dir="ltr" autoComplete="username" autoCapitalize="none" required value={email} onChange={e => setEmail(e.target.value)} />
           <label htmlFor="p-pass">סיסמה</label>
-          <input id="p-pass" type="password" dir="ltr" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} />
+          <input id="p-pass" name="password" type="password" dir="ltr" autoComplete="current-password" required value={password}
+            onChange={e => {
+              const v = e.target.value; setPassword(v);
+              // filled by the phone's saved passwords (Face ID): sign in at once
+              if (!password && v.length >= 6 && (email || emailRef.current?.value)) setTimeout(() => formRef.current?.requestSubmit(), 150);
+            }} />
           <p className="err" role="alert">{err}</p>
           <button className="pri wide" disabled={busy}>כניסה</button>
           <button type="button" className="ghost wide" onClick={() => { setErr(''); setByLink(true); }}>כניסה עם קישור במייל</button>

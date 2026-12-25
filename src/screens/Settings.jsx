@@ -80,6 +80,7 @@ export default function Settings({ profile, setProfile, onSaved, onboarding, rel
               <a className="btn" href={url} target="_blank" rel="noopener">תצוגה מקדימה</a>
             </div>
             <PushSetup />
+            <PasskeySetup />
             <LockSetup />
             <MorningConnect />
             <WhatsAppConnect />
@@ -300,6 +301,30 @@ function LockSetup() {
         <p><span className="qs ok">✓ פעיל בטלפון הזה</span></p>
         <button className="ghost" onClick={() => { lock.disableLock(); setOn(false); toast('הנעילה כובתה'); }}>כיבוי הנעילה</button>
       </> : <button className="pri" disabled={busy} onClick={enable}>{busy ? 'מזהה…' : `הפעלת נעילה ב-${lock.lockName}`}</button>}
+    {err && <p className="err">{err}</p>}
+  </>;
+}
+
+// Sign in with Face ID / fingerprint on this phone, instead of email and password
+function PasskeySetup() {
+  const toast = useToast();
+  const [ok, setOk] = useState(null), [on, setOn] = useState(!!store.passkeyHere()), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(() => { lock.lockSupported().then(setOk); }, []);
+  const add = async () => {
+    setBusy(true); setErr('');
+    try { await store.passkeyRegister(); setOn(true); toast(`הכניסה עם ${lock.lockName} הופעלה`); }
+    catch (e) { setErr(e?.name === 'NotAllowedError' ? 'הזיהוי בוטל. נסה שוב.' : e?.name === 'InvalidStateError' ? 'בטלפון הזה כבר יש כניסה עם זיהוי.' : e?.message || 'ההפעלה נכשלה'); }
+    setBusy(false);
+  };
+  return <>
+    <h2 style={{ marginTop: 28 }}>כניסה עם {lock.lockName}</h2>
+    <p className="muted">במסך הכניסה הטלפון מזהה אותך ומכניס אותך, בלי מייל וסיסמה. הזיהוי נעשה בטלפון, והשרת שומר רק מפתח ציבורי.</p>
+    {ok === null ? <p className="muted">בודק…</p>
+      : !ok ? <p className="muted small">{lock.isIOS && !(matchMedia('(display-mode: standalone)').matches || navigator.standalone) ? 'פותחים את המערכת מהאייקון במסך הבית ומפעילים כאן.' : 'במכשיר או בדפדפן הזה אין זיהוי פנים או טביעת אצבע.'}</p>
+      : on ? <>
+        <p><span className="qs ok">✓ פעיל בטלפון הזה</span></p>
+        <button className="ghost" disabled={busy} onClick={async () => { await store.passkeyRemove(); setOn(false); toast('הכניסה עם זיהוי כובתה בטלפון הזה'); }}>כיבוי בטלפון הזה</button>
+      </> : <button className="pri" disabled={busy} onClick={add}>{busy ? 'מזהה…' : `הפעלת כניסה עם ${lock.lockName}`}</button>}
     {err && <p className="err">{err}</p>}
   </>;
 }

@@ -1,6 +1,7 @@
 // Data layer. Two backends with one API:
 //  - Supabase, when VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are set (real accounts, shared data)
 //  - local demo, otherwise (everything in this browser's localStorage)
+import { startRegistration, startAuthentication } from '@simplewebauthn/browser';
 import { createClient } from '@supabase/supabase-js';
 import { DEFAULT_HOURS, addDays, today, overlaps, uid, freeHours, guessCategory } from './util.js';
 
@@ -620,4 +621,34 @@ export async function touchSeen() {
   if (!sb) return;
   const { data: { user } } = await sb.auth.getUser(); if (!user) return;
   await sb.from('profiles').update({ last_seen: new Date().toISOString() }).eq('id', user.id);  // fails quietly before push.sql
+}
+
+// ---------- sign in with Face ID / fingerprint (passkeys) ----------
+const PK = 'mor-passkey';  // this phone's passkey id, to show it on and to remove it
+async function passkeyCall(action, payload = {}) {
+  const { data, error } = await sb.functions.invoke('passkey', { body: { action, ...payload } });
+  if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch { /* keep message */ } throw new Error(/not found|404|Failed to send/i.test(msg) && !/מפתח/.test(msg) ? 'הכניסה עם Face ID עוד לא הופעלה בשרת' : msg); }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+export const passkeyHere = () => localStorage.getItem(PK);
+export async function passkeyRegister() {
+  if (!sb) throw new Error('בהדגמה אין כניסה אמיתית');
+  const optionsJSON = await passkeyCall('register-options');
+  const response = await startRegistration({ optionsJSON });
+  const { id } = await passkeyCall('register', { response });
+  localStorage.setItem(PK, id);
+}
+export async function passkeyRemove() {
+  const id = passkeyHere(); localStorage.removeItem(PK);
+  if (id && sb) await passkeyCall('remove', { id }).catch(() => {});
+}
+export async function passkeyLogin() {
+  if (!sb) throw new Error('בהדגמה אין כניסה אמיתית');
+  const optionsJSON = await passkeyCall('login-options');
+  const response = await startAuthentication({ optionsJSON });
+  const { token_hash } = await passkeyCall('login', { response });
+  const { error } = await sb.auth.verifyOtp({ token_hash, type: 'magiclink' });
+  if (error) throw new Error(error.message);
+  localStorage.setItem(PK, response.id);
 }
