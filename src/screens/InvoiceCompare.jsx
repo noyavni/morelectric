@@ -62,7 +62,7 @@ export function discounts(offers) {
       const each = Math.max(0, Math.min(o.price - ref.net, o.price - o.list * (1 - ref.off / 100)));
       return { inv: o.inv, qty: o.qty, list: o.list, off: o.off, paid: o.price, each, lost: r2(each * o.qty) };
     }).reverse();
-    cut = { off: ref.off, until: ref.m, since, was: ref.net, now: last.net, offNow: last.off, dearer: last.net > ref.net * (1 + SAME), rows, lost: r2(rows.reduce((t, x) => t + x.lost, 0)) };
+    cut = { times: months.slice(0, n + 1).filter(x => x.off >= DISC_STEP).length, off: ref.off, until: ref.m, since, was: ref.net, now: last.net, offNow: last.off, dearer: last.net > ref.net * (1 + SAME), rows, lost: r2(rows.reduce((t, x) => t + x.lost, 0)) };
   }
   const gone = cut && last.off < DISC_STEP ? cut : null;
   return { months, cut, gone, changed: months.some(x => x.was != null), first: months[0]?.off, last: last?.off, from: months[0]?.m, to: last?.m };
@@ -191,6 +191,7 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
 
   return (
     <section className="cmp">
+      <div hidden={!!q.trim()}><DiscAlerts items={everything} left={unread} open={setItem} /></div>
       <div className="search cmp-find">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
         <input id="cmp-item-q" type="search" placeholder={'חיפוש פריט לפי שם או מק"ט'} value={q} onChange={e => setQ(e.target.value)} aria-label="חיפוש פריט בכל החשבוניות" />
@@ -198,7 +199,6 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
       </div>
       {q.trim() && <FindItem q={q} items={everything} left={unread} open={setItem} />}
       <div hidden={!!q.trim()}>
-      <DiscAlerts items={everything} left={unread} open={setItem} />
       {!picking && <>
         <div className="cmp-top"><span className="lbl">{chosen.length} חשבוניות בהשוואה</span>
           <span><button className="small" onClick={() => setPicking(true)}>הוספת חשבוניות</button> {chosen.length > 0 && <button className="ghost small" onClick={() => { setIds([]); setPicking(true); }}>ניקוי</button>}</span></div>
@@ -257,19 +257,32 @@ function DiscAlerts({ items, left, open }) {
   const [tab, setTab] = useState(''), [more, setMore] = useState(false);
   const ok = items.filter(i => !i.check && i.offers.length > 1);
   const gone = ok.filter(i => i.disc.gone).sort((a, b) => b.disc.gone.lost - a.disc.gone.lost || b.disc.gone.off - a.disc.gone.off);
-  const less = ok.filter(i => !i.disc.gone && i.disc.last - i.disc.first <= -DISC_STEP).sort((a, b) => (a.disc.last - a.disc.first) - (b.disc.last - b.disc.first));
-  if (!gone.length && !less.length) return left ? <p className="muted small" role="status">בודק הנחות בחשבוניות… נשארו {left}</p> : null;
+  const less = ok.filter(i => !i.disc.gone && i.disc.cut && i.disc.last - i.disc.first <= -DISC_STEP).sort((a, b) => (a.disc.last - a.disc.first) - (b.disc.last - b.disc.first));
+  const doubt = items.filter(i => i.check).length;
+  const notes = <>
+    {left > 0 && <p className="muted small" role="status">{gone.length || less.length ? 'עוד בודק… ' : 'בודק הנחות בכל החשבוניות… '}נשארו {left}</p>}
+    {doubt > 0 && <p className="muted small">{doubt === 1 ? 'פריט אחד לא נבדק' : `${doubt} פריטים לא נבדקו`}, כי המחיר שלהם לא נקרא בוודאות.</p>}
+  </>;
+  if (!gone.length && !less.length) return <section className="disc-alerts calm" aria-label="הנחות שבוטלו">
+    <h2>{left ? 'הנחות שבוטלו' : ok.length ? '✓ לא נמצאו הנחות שבוטלו' : 'הנחות שבוטלו'}</h2>
+    {!left && !ok.length && <p className="muted small">אין עדיין פריט שמופיע בשתי חשבוניות של אותו ספק, אז אין מה להשוות.</p>}{notes}</section>;
   const on = tab || (gone.length ? 'gone' : 'less'), list = on === 'gone' ? gone : less, lost = gone.reduce((t, i) => t + i.disc.gone.lost, 0);
   return (
-    <section className="disc-alerts" aria-label="הנחות שבוטלו או ירדו">
-      <h2><span aria-hidden="true">⚠</span> {gone.length ? (gone.length === 1 ? 'בוטלה לך הנחה בפריט אחד' : `בוטלה לך הנחה ב-${gone.length} פריטים`) : (less.length === 1 ? 'ההנחה ירדה בפריט אחד' : `ההנחה ירדה ב-${less.length} פריטים`)}</h2>
-      {lost >= 1 && <p>שילמת כ-<b>{money(Math.round(lost))}</b> יותר, לפני מע"מ, מאז שההנחות בוטלו.</p>}
-      {gone.length > 0 && less.length > 0 && <div className="chips" role="radiogroup" aria-label="סוג השינוי">{[['gone', `בוטלה (${gone.length})`], ['less', `ירדה (${less.length})`]].map(([k, t]) =>
-        <button key={k} role="radio" aria-checked={on === k} className={on === k ? 'on' : ''} onClick={() => { setTab(k); setMore(false); }}>{t}</button>)}</div>}
-      <ul>{(more ? list : list.slice(0, 3)).map(i => <li key={`${i.name}|${i.key}`}><button className="ghost" onClick={() => open(i)}>
-        <span><b>{i.desc || 'פריט'}</b><small className="muted">מק"ט <span dir="ltr">{i.sku}</span> · {i.name}</small></span><span className="linklike small">פרטים</span></button><DiscWarn d={i.disc} /></li>)}</ul>
-      {list.length > 3 && <button className="linklike" onClick={() => setMore(!more)}>{more ? 'הצגת פחות' : `הצגת כל ${list.length} הפריטים`}</button>}
-      {left > 0 && <p className="muted small" role="status">עוד בודק… נשארו {left} חשבוניות</p>}
+    <section className={`disc-alerts${gone.length ? '' : ' soft'}`} aria-label="הנחות שבוטלו או ירדו">
+      <div className="disc-top"><i aria-hidden="true">⚠</i><div>
+        <h2>{gone.length ? 'הייתה הנחה, ועכשיו אין' : 'ההנחה ירדה'}</h2>
+        <p>{gone.length ? (gone.length === 1 ? 'פריט אחד' : `${gone.length} פריטים`) : (less.length === 1 ? 'פריט אחד' : `${less.length} פריטים`)}{gone.length > 0 && lost >= 1 && <> · שילמת כ-<b>{money(Math.round(lost))}</b> יותר, לפני מע"מ</>}</p></div></div>
+      <div className="disc-body">
+        {gone.length > 0 && less.length > 0 && <div className="chips" role="radiogroup" aria-label="סוג השינוי">{[['gone', `בוטלה (${gone.length})`], ['less', `ירדה (${less.length})`]].map(([k, t]) =>
+          <button key={k} role="radio" aria-checked={on === k} className={on === k ? 'on' : ''} onClick={() => { setTab(k); setMore(false); }}>{t}</button>)}</div>}
+        <ul>{(more ? list : list.slice(0, 5)).map(i => { const c = i.disc.cut; return <li key={`${i.name}|${i.key}`}><button className="ghost" onClick={() => open(i)}>
+          <span className="disc-name"><b>{i.desc || 'פריט'}</b><small className="muted">מק"ט <span dir="ltr">{i.sku}</span> · {i.name}</small></span>
+          <span className="disc-move"><s>{c.off}%</s><i aria-label="ועכשיו">←</i><b>{c.offNow > 0 ? `${c.offNow}%` : 'אין הנחה'}</b></span>
+          <small className="disc-facts">{c.offNow > 0 ? '' : c.times > 1 ? `הייתה הנחה ב-${c.times} חודשים. ` : `הייתה הנחה ב${heMonth(c.until)}. `}{c.offNow > 0 ? 'ירדה' : 'בוטלה'} מ{heMonth(c.since)}. {money(r2(c.was))} ← {money(r2(c.now))} ליחידה{c.lost >= 0.5 && <> · <b>{money(Math.round(c.lost))} יותר</b></>}</small>
+        </button></li>; })}</ul>
+        {list.length > 5 && <button className="linklike" onClick={() => setMore(!more)}>{more ? 'הצגת פחות' : `הצגת כל ${list.length} הפריטים`}</button>}
+        {notes}
+      </div>
     </section>
   );
 }
