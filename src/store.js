@@ -419,17 +419,17 @@ async function seedDemoInvoices() {
     await idbDo('readwrite', s => s.put(demoPdf([...lines.slice(0, 2), `Date: ${d}/${m}/${y}`, ...lines.slice(2)], seed), path));
     list.push({ id, date: day, dateChecked: false, supplier, sender: supplier.includes('@') ? supplier : '', subject: 'Fwd: חשבון', amount: null, path, fileName: `${seed.toLowerCase()}_bill.pdf`, source: 'email', receivedAt: new Date().toISOString(), ...extra });
   }
-  { // a materials invoice with item lines, for the price comparison (sample items and prices)
-    const day = addDays(today(), -9), [y, m, d] = day.split('-'), id = uid(), path = `inv/${id}.pdf`;
-    await idbDo('readwrite', s => s.put(demoPdf(['Hashmal Yashir Ltd', 'Tax invoice no. 88231', `Date: ${d}/${m}/${y}`, 'SKU  Item  Qty  Price  Total',
-      '62101141016  ABB SN201M C16+N 10kA  4  62.00  248.00', '2CSR255080R1165  ABB RCBO 16A 30mA  2  189.00  378.00', 'NYY325  Cable NYY 3x2.5  100  5.10  510.00',
-      'LG8015  Socket double  12  14.90  178.80', 'Before VAT: 1314.80', 'VAT 18%: 236.66', 'Total: 1551.46 ILS'], 'Hashmal Yashir Ltd'), path));
-    list.push({ id, date: day, dateChecked: true, supplier: 'חשמל ישיר בע״מ', subject: 'חשבונית מס 88231', amount: 1551.46, path, fileName: 'invoice-88231.pdf', source: 'email', receivedAt: new Date().toISOString(), kind: 'expense', manual: true, topic: 'materials' });
-    const at = addDays(today(), -3) + 'T10:00:00.000Z';
-    local.prices = [  // sample store prices
-      { id: uid(), sku: '62101141016', store: 'ארכה', title: 'ABB SN201M C16+N 10kA', price: 66.5, vat: 'incl', url: '', checkedAt: at },
-      { id: uid(), sku: 'NYY325', store: 'ארכה', title: 'Cable NYY 3x2.5', price: 4.6, vat: 'excl', url: '', checkedAt: at },
-    ];
+  // materials invoices of one supplier with item lines, for comparing invoices (sample items and prices)
+  for (const [no, ago, items] of [
+    ['88231', -9, [['62101141016', 'ABB SN201M C16+N 10kA', 4, 62], ['2CSR255080R1165', 'ABB RCBO 16A 30mA', 2, 189], ['NYY325', 'Cable NYY 3x2.5', 100, 5.1], ['LG8015', 'Socket double', 12, 14.9]]],
+    ['87410', -48, [['62101141016', 'ABB SN201M C16+N 10kA', 6, 57.5], ['NYY325', 'Cable NYY 3x2.5', 50, 5.4], ['LG8015', 'Socket double', 10, 14.9]]],
+    ['86002', -95, [['62101141016', 'ABB SN201M C16+N 10kA', 3, 55], ['NYY325', 'Cable NYY 3x2.5', 100, 4.8], ['TP1920', 'Insulation tape 19mm', 20, 3.2]]],
+  ]) {
+    const day = addDays(today(), ago), [y, m, d] = day.split('-'), id = uid(), path = `inv/${id}.pdf`;
+    const net = items.reduce((s, [, , q, u]) => s + q * u, 0), vat = Math.round(net * 18) / 100, total = +(net + vat).toFixed(2);
+    await idbDo('readwrite', s => s.put(demoPdf(['Hashmal Yashir Ltd', `Tax invoice no. ${no}`, `Date: ${d}/${m}/${y}`, 'SKU  Item  Qty  Price  Total',
+      ...items.map(([k, n, q, u]) => `${k}  ${n}  ${q}  ${u.toFixed(2)}  ${(q * u).toFixed(2)}`), `Before VAT: ${net.toFixed(2)}`, `VAT 18%: ${vat.toFixed(2)}`, `Total: ${total.toFixed(2)} ILS`], 'Hashmal Yashir Ltd'), path));
+    list.push({ id, date: day, dateChecked: true, supplier: 'חשמל ישיר בע״מ', subject: `חשבונית מס ${no}`, amount: total, path, fileName: `invoice-${no}.pdf`, source: 'email', receivedAt: new Date().toISOString(), kind: 'expense', manual: true, topic: 'materials' });
   }
   // Documents the owner issued in חשבונית ירוקה (a copy reaches their email): income
   for (const [no, amount, ago, client, quote] of [[20014, 1800, -15, 'דנה לוי'], [20015, 650, -4, 'משה כהן'], [1007, 2400, -3, 'יוסי אברהם', true]]) {
@@ -685,71 +685,5 @@ export async function passkeyLogin() {
   localStorage.setItem(PK, response.id);
 }
 
-// ---------- prices at stores, for comparing a supplier's invoice (by catalogue number) ----------
-// Only a real price with a known VAT basis is kept: no "call for price", no 0.00, no "from".
+// ---------- comparing items between invoices ----------
 export const skuKey = s => String(s || '').toUpperCase().replace(/[\s\-./]/g, '');
-const ppFromRow = r => ({ id: r.id, sku: r.sku, store: r.store, title: r.title || '', price: +r.price, vat: r.vat, url: r.url || '', checkedAt: r.checked_at });
-export async function listPrices() {
-  if (!sb) return [...(local.prices || [])];
-  const { data, error } = await sb.from('price_points').select('*').order('checked_at', { ascending: false });
-  if (error) throw new Error(/price_points/.test(error.message) ? 'צריך קודם להריץ את prices.sql ב-Supabase' : error.message);
-  return data.map(ppFromRow);
-}
-export async function savePrice(p) {
-  if (!(p.price > 0) || !['incl', 'excl'].includes(p.vat) || !skuKey(p.sku) || !p.store) throw new Error('צריך מק"ט, חנות, מחיר וסימון אם הוא כולל מע"מ');
-  const row = { id: p.id || uid(), sku: skuKey(p.sku), store: p.store.trim().slice(0, 60), title: (p.title || '').slice(0, 160), price: +(+p.price).toFixed(2), vat: p.vat, url: (p.url || '').slice(0, 500), checkedAt: new Date().toISOString() };
-  if (!sb) { local.prices = [row, ...(local.prices || []).filter(x => !(x.sku === row.sku && x.store === row.store))]; saveLocal(); return row; }
-  const { data: { user } } = await sb.auth.getUser();
-  await sb.from('price_points').delete().eq('sku', row.sku).eq('store', row.store);  // one current price per store and item
-  const { error } = await sb.from('price_points').insert({ id: row.id, owner: user.id, sku: row.sku, store: row.store, title: row.title, price: row.price, vat: row.vat, url: row.url || null, checked_at: row.checkedAt });
-  if (error) throw new Error(/price_points/.test(error.message) ? 'צריך קודם להריץ את prices.sql ב-Supabase' : error.message);
-  return row;
-}
-export async function deletePrice(id) {
-  if (!sb) { local.prices = (local.prices || []).filter(x => x.id !== id); saveLocal(); return; }
-  const { error } = await sb.from('price_points').delete().eq('id', id); if (error) throw error;
-}
-// Searching the stores' sites automatically (the "prices" server function). Returns { found, missed } for one item.
-export async function searchPrices(sku, desc, stores) {
-  if (!sb) {  // demo: a believable answer, without going online
-    await new Promise(r => setTimeout(r, 500));
-    const k = skuKey(sku), seed = [...k].reduce((t, c) => t + c.charCodeAt(0), 0);
-    const found = [], missed = [];
-    stores.forEach(([store, domain], i) => {
-      if ((seed + i) % 3 === 2) { missed.push({ store, domain, why: 'לא נמצא באתר' }); return; }
-      const base = 8 + (seed % 90) + i * 3.4, vat = i % 2 ? 'excl' : 'incl';
-      found.push({ store, domain, title: desc || k, price: +(vat === 'incl' ? base * 1.18 : base).toFixed(2), vat, url: `https://${domain}/` });
-    });
-    return { found, missed };
-  }
-  const { data, error } = await sb.functions.invoke('prices', { body: { sku, desc, stores } });
-  if (error) {
-    let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch { /* plain error */ }
-    throw new Error(/not found|404|Failed to send/i.test(msg) ? 'פונקציית החיפוש עוד לא הועלתה ל-Supabase' : msg);
-  }
-  return data;
-}
-
-// A product page the owner found in the store's own search: the server reads its price and whether it includes VAT.
-export async function readPricePage(url, store, domain, sku) {
-  if (!sb) {  // demo
-    await new Promise(r => setTimeout(r, 400));
-    if (!url.includes(domain.replace(/^www\./, ''))) throw new Error('הקישור לא מהאתר של החנות');
-    return { store, domain, title: 'מוצר מהקישור', price: 13, vat: 'incl', url: url.split('?')[0] };
-  }
-  const { data, error } = await sb.functions.invoke('prices', { body: { action: 'page', url, store, domain, sku } });
-  if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch { /* plain */ } throw new Error(msg); }
-  return data.found;
-}
-
-// Finds the item in one store through a free outside search engine: by number, model, then name.
-// Returns { found: {…, match: 'exact' | 'similar'} } or { missed: {store, why, trace} }.
-export async function findPrice(codes, desc, store, domain) {
-  if (!sb) {
-    const r = await searchPrices(codes[0] || desc, desc, [[store, domain]]);
-    return r.found[0] ? { found: { ...r.found[0], match: codes[0]?.length % 2 ? 'similar' : 'exact' } } : { missed: r.missed[0] };
-  }
-  const { data, error } = await sb.functions.invoke('prices', { body: { action: 'find', codes, desc, store, domain } });
-  if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch { /* plain */ } throw new Error(msg); }
-  return data;
-}

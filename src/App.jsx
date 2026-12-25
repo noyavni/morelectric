@@ -10,7 +10,7 @@ import Login from './screens/Login.jsx';
 import Quote from './screens/Quote.jsx';
 import Transfer from './screens/Transfer.jsx';
 import Invoices from './screens/Invoices.jsx';
-import { CompareScreen } from './screens/PriceCompare.jsx';
+import { CompareScreen } from './screens/InvoiceCompare.jsx';
 import * as lock from './lock.js';
 import { LogoMark } from './components.jsx';
 

@@ -421,21 +421,11 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .cmp-bars{display:grid;gap:4px;margin:8px 0 4px}
 .cmp-row{display:grid;grid-template-columns:minmax(0,7em) auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:6px 10px;border-radius:10px;background:var(--surface-2)}
 .cmp-row b{font-variant-numeric:tabular-nums}
-.cmp-row.mine{background:color-mix(in srgb,var(--ink) 6%,transparent)}
 .cmp-row.best{background:color-mix(in srgb,var(--green) 12%,var(--surface));color:var(--ink)}
 .cmp-row.best b{color:var(--green)}
 .cmp-row button{min-height:32px;min-width:32px;padding:0}
 .cmp-row a{color:var(--copper)}
 .cmp-save{margin:4px 0;color:var(--green);font-weight:600;font-size:14.5px}
-.cmp-add{margin-top:6px;border-top:1px dashed var(--line);padding-top:6px}
-.cmp-add .btn.small{min-height:38px;font-size:14px}
-.cmp-form{display:grid;gap:2px}
-.cmp-form label{margin:8px 0 2px}
-.cmp-stores{margin-top:14px}
-.cmp-stores summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
-.cmp-store-list{list-style:none;padding:0;margin:0 0 8px;display:grid;gap:4px}
-.cmp-store-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:4px 0}
-.cmp-stores form input{flex:1;margin:0}
 @media(max-width:480px){.cmp-row{grid-template-columns:minmax(0,1fr) auto auto}.cmp-row .muted{grid-column:1/-1;grid-row:2}}
 .picker{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:var(--shadow)}
 .picker .search{margin-bottom:8px}
@@ -455,10 +445,18 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .pv-pages .center{min-height:200px;display:grid;place-items:center}
 .pick-up{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px}
 .pick-up svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.cmp-auto{width:100%;margin:12px 0 2px;min-height:50px}
-.cmp-missed{margin:2px 0 4px;font-size:12.5px}
 .cmp-item .linklike+.linklike{margin-inline-start:14px}
-.cmp-trace{font-size:12px;margin:2px 0 6px}.cmp-trace summary{cursor:pointer;color:var(--mute);min-height:32px;display:flex;align-items:center}
-.cmp-trace ol{margin:4px 0;padding-inline-start:18px;text-align:left;word-break:break-all}.cmp-trace li{margin:2px 0}
-.cmp-link{display:grid;gap:6px;padding:8px 0;border-bottom:1px dashed var(--line)}.cmp-link .btn{justify-self:start}.cmp-link form{display:grid;gap:4px}.cmp-link label{margin:0}
-.cmp-sub{font-style:normal;font-size:.75rem;margin-inline-start:6px;padding:1px 6px;border-radius:8px;border:1px solid var(--line)}
+.cmp-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.cmp-invs{list-style:none;margin:8px 0 12px;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+.cmp-invs>li{padding:8px 12px}.cmp-invs>li+li{border-top:1px solid var(--line)}
+.cmp-inv{display:flex;justify-content:space-between;align-items:center;gap:8px}.cmp-inv>div{min-width:0}.cmp-inv>span{display:flex;align-items:center;gap:2px;flex:none}
+.cmp-rows{padding-top:8px}.cmp-rows .cmp-edit{border-top:1px dashed var(--line);padding-top:8px}
+.cmp-find{margin:8px 0 10px}.cmp-wait{color:var(--mute)}
+.cmp-row.cmp-offer{width:100%;grid-template-columns:minmax(0,1fr) auto 4.6em;text-align:start;border:0;color:var(--ink);font-weight:400;min-height:44px}
+.cmp-row.cmp-offer.best b,.cmp-row.cmp-offer.best .cmp-tag{color:var(--green)}
+.cmp-who{display:grid}.cmp-row .cmp-who small.muted{font-size:12.5px;grid-row:auto}.cmp-tag{font-size:13px;text-align:end;font-variant-numeric:tabular-nums}
+.cmp-change{margin:6px 0 0;font-weight:600;font-size:14.5px}.cmp-change.down{color:var(--green)}
+.pick-check{flex:1;min-width:0;display:flex;align-items:center;gap:10px;margin:0;min-height:48px;cursor:pointer;color:var(--ink);font-weight:400}
+.pick-check input{width:22px;height:22px;margin:0;flex:none;accent-color:var(--copper)}.pick-check .pick-main{min-width:0;overflow:hidden}
+.pick-done{width:100%;min-height:50px;margin-top:10px;position:sticky;bottom:calc(84px + env(safe-area-inset-bottom));z-index:2}
+.cmp-months{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 12px}.cmp-months label{margin:0;font-size:14px}.cmp-months select{margin-top:2px}
