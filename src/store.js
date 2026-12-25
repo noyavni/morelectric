@@ -441,7 +441,8 @@ async function seedDemoInvoices() {
 }
 export async function listInvoices() {
   if (!sb) {
-    if (!local.invoicesSeeded) { local.invoices = [...(local.invoices || []), ...(await seedDemoInvoices())]; local.invoicesSeeded = true; saveLocal(); }
+    // newer sample invoices replace the older samples; files uploaded in the demo stay
+    if (local.invoicesSeeded !== 2) { local.invoices = [...(local.invoices || []).filter(x => x.source === 'upload'), ...(await seedDemoInvoices())]; local.invoicesSeeded = 2; delete local.prices; saveLocal(); }
     return (local.invoices || []).slice();
   }
   const { data, error } = await sb.from('invoices').select('*').order('invoice_date');
