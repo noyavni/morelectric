@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import * as store from '../store.js';
-import { useToast } from '../components.jsx';
+import { Sheet, useToast } from '../components.jsx';
 import { money, invKindOf } from '../util.js';
+import { searchInvoices, folderNamesOf } from './Invoices.jsx';
 
 // Comparing a supplier's invoice with electrical stores, item by item, by catalogue number (מק"ט).
 // Only stores with a real price and a known VAT basis take part: no "call for price", no 0.00, no "from".
@@ -13,7 +14,18 @@ const inc = (price, vat) => (vat === 'incl' ? price : price * (1 + VAT));  // in
 const fmtDate = iso => { const d = new Date(iso); return `${d.getDate()}.${d.getMonth() + 1}.${String(d.getFullYear()).slice(2)}`; };
 const saved = k => { try { return JSON.parse(localStorage.getItem(k)) || null; } catch { return null; } };
 
-export default function PriceCompare({ invoices }) {
+// The bottom-bar tab: loads the invoices and the supplier names, then the comparison.
+export function CompareScreen() {
+  const toast = useToast();
+  const [data, setData] = useState(null);
+  useEffect(() => { Promise.all([store.listInvoices(), store.listSupplierRules()]).then(([l, r]) => setData({ l, r })).catch(e => { toast(e.message); setData({ l: [], r: {} }); }); }, []); // eslint-disable-line
+  return <>
+    <header className="top"><div className="bar"><div><h1>השוואת מחירים</h1><p>חשבונית חומרים מול חנויות החשמל, לפי מק"ט</p></div></div></header>
+    <main>{data ? <PriceCompare invoices={data.l} rules={data.r} /> : <div className="center muted">טוען…</div>}</main>
+  </>;
+}
+
+export default function PriceCompare({ invoices, rules = {} }) {
   const toast = useToast();
   const list = useMemo(() => invoices.filter(x => invKindOf(x) === 'expense').sort((a, b) => b.date.localeCompare(a.date)), [invoices]);
   const [invId, setInvId] = useState(() => localStorage.getItem('mor-cmp-inv') || '');
@@ -73,11 +85,7 @@ export default function PriceCompare({ invoices }) {
       <p className="muted small kind-note">בוחרים חשבונית חומרים, והמערכת קוראת את הפריטים לפי מק"ט ומשווה לכל פריט את המחיר בחנויות. נכנסות להשוואה רק חנויות עם מחיר אמיתי, שידוע אם הוא כולל מע"מ או לפני מע"מ.</p>
 
       <div className="cmp-set">
-        <label htmlFor="cmp-inv">החשבונית לבדיקה</label>
-        <select id="cmp-inv" value={invId} onChange={e => setInvId(e.target.value)}>
-          <option value="">בחירת חשבונית…</option>
-          {list.map(x => <option key={x.id} value={x.id}>{x.supplier || x.fileName} · {x.date.split('-').reverse().join('.')}{x.amount ? ` · ${money(x.amount)}` : ''}</option>)}
-        </select>
+        <InvoicePicker list={list} rules={rules} chosen={inv} onPick={x => setInvId(x.id)} />
         <fieldset className="plain">
           <legend>אני</legend>
           <div className="seg">
@@ -201,5 +209,87 @@ function StoresEdit({ stores, setStores }) {
       <input dir="ltr" placeholder="example.co.il" value={d} onChange={e => setD(e.target.value)} aria-label="כתובת האתר" />
       <button>הוספת חנות</button>
     </form>
+  </>;
+}
+
+// Choosing the invoice: search, folders (one per business, as in the Invoices tab), and a preview before choosing.
+const dmy = d => d.split('-').reverse().join('.');
+function InvoicePicker({ list, rules, chosen, onPick }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(!chosen), [q, setQ] = useState(''), [folder, setFolder] = useState('');
+  const [view, setView] = useState(null);  // { inv, url }
+  const names = useMemo(() => folderNamesOf(list, rules), [list, rules]);
+  const nameOf = x => names[x.id] || x.supplier || x.fileName || 'לא ידוע';
+  const folders = useMemo(() => {
+    const m = new Map(); list.forEach(x => { const n = nameOf(x); m.set(n, (m.get(n) || 0) + 1); });
+    return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'he'));
+  }, [names]); // eslint-disable-line
+  const shown = (q.trim() ? searchInvoices(list, q, rules) : list).filter(x => !folder || nameOf(x) === folder);
+  const preview = async x => {
+    setView({ inv: x, pages: null });
+    try {
+      const blob = await store.invoiceBlob(x), url = URL.createObjectURL(blob);
+      const { pdfPages } = await import('../pdf.js');
+      const r = await pdfPages(blob).catch(() => ({ pages: [], total: 0 }));
+      setView(v => (v && v.inv.id === x.id ? { inv: x, url, ...r } : v));
+    } catch (e) { toast(e.message); setView(null); }
+  };
+  const close = () => { if (view?.url) URL.revokeObjectURL(view.url); setView(null); };
+  const pick = x => { onPick(x); setOpen(false); close(); setQ(''); };
+  const eye = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>;
+  return <>
+    <span className="lbl">החשבונית לבדיקה</span>
+    {chosen && !open ? (
+      <div className="pick-chosen">
+        <div><b>{nameOf(chosen)}</b><span className="muted small"> · {dmy(chosen.date)}{chosen.amount ? ` · ${money(chosen.amount)}` : ''}</span></div>
+        <div className="row-gap" style={{ marginTop: 0 }}>
+          <button className="ghost small icon" onClick={() => preview(chosen)} aria-label="תצוגה מקדימה">{eye}</button>
+          <button className="small" onClick={() => setOpen(true)}>החלפה</button>
+        </div>
+      </div>
+    ) : (
+      <div className="picker">
+        <div className="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+          <input id="cmp-q" type="search" placeholder="חיפוש: ספק, תאריך, סכום, מספר חשבונית…" value={q} onChange={e => setQ(e.target.value)} aria-label="חיפוש חשבונית להשוואה" />
+          {q && <button className="ghost" onClick={() => setQ('')} aria-label="ניקוי החיפוש">✕</button>}
+        </div>
+        <div className="chips pick-folders" role="radiogroup" aria-label="תיקייה">
+          <button role="radio" aria-checked={!folder} className={!folder ? 'on' : ''} onClick={() => setFolder('')}>כל התיקיות</button>
+          {folders.map(([n, c]) => <button key={n} role="radio" aria-checked={folder === n} className={folder === n ? 'on' : ''} onClick={() => setFolder(folder === n ? '' : n)}>{n} <span className="muted">({c})</span></button>)}
+        </div>
+        <ul className="pick-list">
+          {shown.slice(0, 60).map(x => (
+            <li key={x.id} className={chosen?.id === x.id ? 'on' : ''}>
+              <button className="ghost pick-main" onClick={() => preview(x)}>
+                <b>{nameOf(x)}</b>
+                <span className="muted small">{dmy(x.date)}{x.amount ? ` · ${money(x.amount)}` : ''}{x.subject ? ` · ${x.subject}` : ''}</span>
+              </button>
+              <button className="ghost small icon" onClick={() => preview(x)} aria-label={`תצוגה מקדימה של ${nameOf(x)}`}>{eye}</button>
+              <button className="small" onClick={() => pick(x)}>בחירה</button>
+            </li>
+          ))}
+          {!shown.length && <li className="muted small">לא נמצאה חשבונית.</li>}
+        </ul>
+        {shown.length > 60 && <p className="muted small">מוצגות 60 הראשונות. אפשר לצמצם בחיפוש או בתיקייה.</p>}
+        {chosen && <button className="ghost small" onClick={() => setOpen(false)}>ביטול</button>}
+      </div>
+    )}
+    <Sheet open={!!view} onClose={close} label="תצוגה מקדימה">
+      {view && <>
+        <h3>{nameOf(view.inv)}</h3>
+        <p className="muted small" style={{ margin: '2px 0 0' }}>{dmy(view.inv.date)}{view.inv.amount ? ` · ${money(view.inv.amount)}` : ''}</p>
+        <div className="pv-pages">
+          {!view.pages ? <div className="center muted">טוען את החשבונית…</div>
+            : view.pages.length ? view.pages.map((src, i) => <img key={i} src={src} alt={`עמוד ${i + 1} של החשבונית`} />)
+            : <iframe className="pdf" title="החשבונית" src={view.url} />}
+          {view.total > (view.pages?.length || 0) && view.pages?.length > 0 && <a className="btn small" href={view.url} target="_blank" rel="noopener">כל {view.total} העמודים</a>}
+        </div>
+        <div className="row-gap">
+          <button className="pri" onClick={() => pick(view.inv)}>בחירת החשבונית להשוואה</button>
+          <button className="ghost" onClick={close}>סגירה</button>
+        </div>
+      </>}
+    </Sheet>
   </>;
 }
