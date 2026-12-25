@@ -330,8 +330,16 @@ export function followed(list, rules) {
   list.forEach(x => { if (invKindOf(x) !== 'expense') return; const k = names[x.id]; n[k] = (n[k] || 0) + 1; if (invTopicOf(x) === 'materials') mat[k] = (mat[k] || 0) + 1; });
   const all = Object.keys(n).sort((a, b) => a.localeCompare(b, 'he')), saved = rules[BALANCE_KEY]?.name;
   const name = n[saved] ? saved : Object.keys(mat).sort((a, b) => mat[b] - mat[a] || a.localeCompare(b, 'he'))[0] || '';
-  return { name, all, items: name ? list.filter(x => invKindOf(x) === 'expense' && names[x.id] === name).sort((a, b) => a.date.localeCompare(b.date)) : [] };
+  // a receipt is a payment, not a debt; the same document saved twice (same number) is counted once
+  const seen = new Set(), once = x => { const no = docNo(x); if (!no) return true; if (seen.has(no)) return false; seen.add(no); return true; };
+  const mine = name ? list.filter(x => invKindOf(x) === 'expense' && names[x.id] === name && !isReceipt(x)) : [];
+  // of two copies, the one already marked as paid is kept
+  const items = mine.sort((a, b) => !!b.paidAt - !!a.paidAt).filter(once).sort((a, b) => a.date.localeCompare(b.date));
+  return { name, all, items };
 }
+const docText = x => `${x.subject || ''} ${x.fileName || ''}`;
+const docNo = x => docText(x).match(/(?<![A-Z0-9])[A-Z]{2}\d{8,}(?!\d)/)?.[0] || '';
+const isReceipt = x => /קבלה|receipt/i.test(docText(x)) && !/חשבונית|חש\.|invoice/i.test(docText(x));
 // A credit note is taken off what is owed.
 const isCredit = x => /זיכוי|credit note/i.test(`${x.subject || ''} ${x.fileName || ''}`);
 const owedOf = x => (isCredit(x) ? -Math.abs(x.amount || 0) : x.amount || 0);

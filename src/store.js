@@ -427,8 +427,8 @@ async function seedDemoInvoices() {
   ]) {
     const day = addDays(today(), ago), [y, m, d] = day.split('-'), id = uid(), path = `inv/${id}.pdf`;
     const net = items.reduce((s, [, , q, u]) => s + q * u, 0), vat = Math.round(net * 18) / 100, total = +(net + vat).toFixed(2);
-    await idbDo('readwrite', s => s.put(demoPdf(['Hashmal Yashir Ltd', `Tax invoice no. ${no}`, `Date: ${d}/${m}/${y}`, 'SKU  Item  Qty  Price  Total',
-      ...items.map(([k, n, q, u]) => `${k}  ${n}  ${q}  ${u.toFixed(2)}  ${(q * u).toFixed(2)}`), `Before VAT: ${net.toFixed(2)}`, `VAT 18%: ${vat.toFixed(2)}`, `Total: ${total.toFixed(2)} ILS`], 'Hashmal Yashir Ltd'), path));
+    await idbDo('readwrite', s => s.put(demoPdf(['Hashmal Yashir Ltd', `Tax invoice no. ${no}`, `Date: ${d}/${m}/${y}`, 'SKU  Item  Qty  Price  Disc %  Total',
+      ...items.map(([k, n, q, u]) => `${k}  ${n}  ${q}  ${(u / 0.8).toFixed(2)}  20  ${(q * u).toFixed(2)}`), `Before VAT: ${net.toFixed(2)}`, `VAT 18%: ${vat.toFixed(2)}`, `Total: ${total.toFixed(2)} ILS`], 'Hashmal Yashir Ltd'), path));
     list.push({ id, date: day, dateChecked: true, supplier: 'חשמל ישיר בע״מ', subject: `חשבונית מס ${no}`, amount: total, path, fileName: `invoice-${no}.pdf`, source: 'email', receivedAt: new Date().toISOString(), kind: 'expense', manual: true, topic: 'materials' });
   }
   // Documents the owner issued in חשבונית ירוקה (a copy reaches their email): income

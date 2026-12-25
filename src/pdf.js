@@ -1,5 +1,6 @@
 // Reading invoice PDFs in the browser: finds the invoice date (and total, when it can) in the PDF's text.
 // pdf.js is loaded only when an invoice is actually read.
+import { parseTable } from './lines.js';
 let lib;
 async function pdfjs() {
   if (!lib) {
@@ -40,6 +41,7 @@ export function readInvoiceText(text, { max, min } = {}) {
   while ((x = re.exec(t))) {
     const v = Number(x[3].replace(/,/g, '')), mid = x[2];
     if (!(v > 0 && v < 1e7)) continue;
+    if (/[A-Za-z]$/.test(mid)) continue;  // GE674605: a catalogue number under the column title, not a total
     if (/לפני|ללא|בלי|נטו|before|excl|without|net\b|^\s*מע["״]?מ\s*[\d:]|VAT\s*\d/i.test(mid)) continue;
     found.push({ v, best: /תשלום|כולל|incl|due|grand/i.test(x[1] + mid) });
   }
@@ -56,44 +58,18 @@ export async function readInvoicePdf(blob, bounds) {
   return { ...readInvoiceText(text, bounds), logos, text: text.replace(/\s+/g, ' ').trim().slice(0, 6000) };
 }
 
-// ---------- Item lines (for the price comparison) ----------
-// Rows of the invoice's table: the text pieces are grouped by their height on the page, then each row is read for a
-// catalogue number (מק"ט), a description, a quantity, a unit price and a line total (quantity × unit ≈ total).
+// ---------- Item lines (for comparing invoices) ----------
 export async function readInvoiceLines(blob) {
-  const { getDocument } = await pdfjs();
-  const doc = await getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
-  const rows = [];
-  for (let i = 1; i <= Math.min(doc.numPages, 4); i++) {
-    const items = (await (await doc.getPage(i)).getTextContent()).items.filter(x => x.str.trim());
-    const byY = new Map();
-    for (const it of items) { const y = Math.round(it.transform[5] / 3) * 3 + i * 10000; byY.set(y, [...(byY.get(y) || []), it]); }
-    [...byY.entries()].sort((a, b) => (Math.floor(a[0] / 10000) - Math.floor(b[0] / 10000)) || b[0] - a[0])  // page by page, top to bottom
-      .forEach(([, its]) => rows.push(its.sort((a, b) => a.transform[4] - b.transform[4]).map(x => x.str.trim()).join('  ')));
+  const { getDocument, Util } = await pdfjs();
+  const doc = await getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise, pages = [];
+  for (let i = 1; i <= Math.min(doc.numPages, 40); i++) {  // a monthly invoice can be many pages long
+    const page = await doc.getPage(i), v = page.getViewport({ scale: 1 });
+    pages.push((await page.getTextContent()).items.filter(x => x.str.trim()).map(x => {
+      const m = Util.transform(v.transform, x.transform), h = Math.hypot(m[2], m[3]) || 10;
+      return { s: x.str, x0: m[4] / v.width, x1: (m[4] + x.width) / v.width, y: m[5] / v.height, h: h / v.height };
+    }));
   }
-  return rows.map(parseItemRow).filter(Boolean);
-}
-const NUM = /^-?\d{1,3}(?:,\d{3})*(?:\.\d{1,3})?$|^-?\d+(?:\.\d{1,3})?$/;
-export function parseItemRow(row) {
-  const toks = row.replace(/[₪]/g, ' ').split(/\s+/).filter(Boolean);
-  const nums = toks.map((t, i) => ({ t, i, v: NUM.test(t) ? Number(t.replace(/,/g, '')) : NaN })).filter(x => !isNaN(x.v));
-  // quantity × unit price ≈ line total (up to 25% off for a discount on the line)
-  let best = null;
-  for (const q of nums) for (const u of nums) for (const t of nums) {
-    if (q.i === u.i || u.i === t.i || q.i === t.i || q.v <= 0 || q.v > 10000 || u.v <= 0 || t.v <= 0) continue;
-    if (!/\./.test(u.t) && !/\./.test(t.t) && u.v < 1000) continue;  // money has agorot
-    const r = t.v / (q.v * u.v);
-    if (r > 1.005 || r < 0.75) continue;
-    const score = Math.abs(1 - r) + (Number.isInteger(q.v) ? 0 : 0.2);
-    if (!best || score < best.score) best = { q, u, t, score };
-  }
-  if (!best) return null;
-  const used = new Set([best.q.i, best.u.i, best.t.i]);
-  // a catalogue number: letters and digits with at least 5 digits in a row, not one of the money numbers
-  const skuTok = toks.find((t, i) => !used.has(i) && /\d{3,}/.test(t) && t.length >= 5 && !/\.\d{2}$/.test(t) && /^[A-Za-z0-9][A-Za-z0-9\-./+]{3,24}$/.test(t));
-  const junk = /^(ILS|NIS|ש["״]?ח|₪|יח['׳]?|יחידה|יחידות|ייי|מטר|מ['׳]|PCS|EA|\*)$/i;
-  const desc = toks.filter((t, i) => !used.has(i) && t !== skuTok && !junk.test(t) && !(NUM.test(t) && !/[A-Za-zא-ת]/.test(t))).join(' ').replace(/\s{2,}/g, ' ').trim();
-  if (!desc && !skuTok) return null;
-  return { sku: skuTok || '', desc: desc.slice(0, 120), qty: best.q.v, unit: best.u.v, total: best.t.v };
+  return parseTable(pages);
 }
 
 // ---------- Logos ----------
@@ -153,7 +129,10 @@ async function logoPrints(page) {
 export function demoPdf(lines, logoSeed) {
   const esc = s => s.replace(/[\\()]/g, '\\$&');
   const W = 48, H = 32;
-  let body = `BT /F1 22 Tf 60 760 Td (${esc(lines[0])}) Tj /F1 13 Tf ${lines.slice(1).map(l => `0 -26 Td (${esc(l)}) Tj`).join(' ')} ET`;
+  // a line with five or more parts (two spaces between them) is a table row, printed in columns
+  const COLS = [0, 110, 270, 320, 370, 420];
+  const row = l => { const c = l.split(/\s{2,}/); return c.length < 5 ? `0 -26 Td (${esc(l)}) Tj` : `0 -26 Td ${c.map((x, i) => `${i ? COLS[i] - COLS[i - 1] : 0} 0 Td (${esc(x)}) Tj`).join(' ')} ${-COLS[c.length - 1]} 0 Td`; };
+  let body = `BT /F1 22 Tf 60 760 Td (${esc(lines[0])}) Tj /F1 13 Tf ${lines.slice(1).map(row).join(' ')} ET`;
   let img = '';
   if (logoSeed) {
     // a simple coloured mark that is the same for every invoice of this business
@@ -178,16 +157,16 @@ export function demoPdf(lines, logoSeed) {
 }
 
 // Pictures of the first pages, for a preview that works the same on every phone (iPhone shows only page 1 of a PDF in a frame).
-export async function pdfPages(blob, max = 3, width = 900) {
+export async function pdfPages(blob, max = 3, width = 900, first = []) {
   const { getDocument } = await pdfjs();
   const doc = await getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
-  const out = [];
-  for (let i = 1; i <= Math.min(doc.numPages, max); i++) {
+  const out = [], nos = first.length ? [...new Set(first)].filter(n => n <= doc.numPages) : Array.from({ length: Math.min(doc.numPages, max) }, (_, i) => i + 1);
+  for (const i of nos) {
     const page = await doc.getPage(i), v0 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: width / v0.width });
     const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
     const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     await page.render({ canvasContext: ctx, viewport: vp }).promise;
     out.push(c.toDataURL('image/jpeg', 0.85));
   }
-  return { pages: out, total: doc.numPages };
+  return { pages: out, nos, total: doc.numPages };
 }

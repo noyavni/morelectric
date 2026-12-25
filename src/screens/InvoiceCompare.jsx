@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import * as store from '../store.js';
 import { Sheet, useToast } from '../components.jsx';
 import { money } from '../util.js';
@@ -22,32 +22,46 @@ function Change({ v, big }) {
   return <span className={`chg ${dir}${big ? ' big' : ''}`} aria-label={`${dir === 'up' ? 'התייקר' : 'הוזל'} ב-${pct(v)}`}><i aria-hidden="true">{dir === 'up' ? '▲' : '▼'}</i>{big && (dir === 'up' ? 'התייקר ' : 'הוזל ')}{pct(v)}</span>;
 }
 const EYE = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>;
-// What one unit really cost: the line's total by its quantity (a discount on the line counts), before VAT.
-const unitOf = (r, basis) => { const u = r.total > 0 && r.qty > 0 ? r.total / r.qty : r.unit; return basis === 'incl' ? u / (1 + VAT) : u; };
+// What one unit cost, before VAT: `net` after the line's discount (this is what is compared), `list` before it.
+const exVat = (n, basis) => (basis === 'incl' ? n / (1 + VAT) : n);
+const netOf = r => (r.total > 0 && r.qty > 0 ? r.total / r.qty : r.unit * (1 - (r.disc || 0) / 100));
+const offOf = r => r.disc || (r.unit > 0 && netOf(r) < r.unit * 0.995 ? Math.round((1 - netOf(r) / r.unit) * 1000) / 10 : 0);
+const uomOf = u => (/^(יח|PCS|EA)/i.test(u || '') ? 'יח' : /^(מטר|מ'|M$|MTR)/i.test(u || '') ? 'מטר' : u || '');
+const FAR = 1.6;  // the same item at such a different price is more likely a different unit or a wrong reading
 
 // The same item across the invoices: the same catalogue number, exactly (the invoices are of one supplier).
-// Returns [{ sku, desc, offers: [{ inv, price, qty }] (newest first), min, max, extra, change }].
+// An item whose prices can't be trusted (`check` says why) is shown apart and never counted, until the owner confirms it.
 const codeOf = r => { const k = store.skuKey(r.sku); return k.length >= 3 ? k : ''; };
+// the same document saved twice would be compared with itself
+export function copiesOf(invoices, data) {
+  const seen = new Set(), out = new Set();
+  for (const x of invoices) { const d = data[x.id]; if (!d?.rows?.length) continue; const k = x.date + JSON.stringify(d.rows.map(r => [r.sku, r.qty, r.total])); if (seen.has(k)) out.add(x.id); else seen.add(k); }
+  return out;
+}
 export function matchItems(invoices, data) {
-  const groups = new Map();
+  const groups = new Map(), copies = copiesOf(invoices, data);
   for (const inv of invoices) {
     const d = data[inv.id];
-    for (const r of d?.rows || []) {
-      const price = unitOf(r, d.basis), k = codeOf(r);
-      if (!(price > 0) || !k) continue;
+    if (copies.has(inv.id)) continue;
+    (d?.rows || []).forEach((r, n) => {
+      const net = exVat(netOf(r), d.basis), k = codeOf(r);
+      if (!(net > 0) || !k) return;
       const g = groups.get(k) || { key: k, sku: r.sku, desc: '', by: new Map() };
       if (r.desc.length > g.desc.length) g.desc = r.desc;
-      const o = g.by.get(inv.id) || { inv, qty: 0, sum: 0 }, q = r.qty || 1;  // twice on one invoice: the average price
-      o.qty += q; o.sum += price * q; g.by.set(inv.id, o); groups.set(k, g);
-    }
+      const o = g.by.get(inv.id) || { inv, qty: 0, sum: 0, lists: 0, rows: [] }, q = r.qty || 1;  // twice on one invoice: the average price
+      o.qty += q; o.sum += net * q; o.lists += exVat(Math.max(r.unit, netOf(r)), d.basis) * q; o.rows.push({ ...r, n }); g.by.set(inv.id, o); groups.set(k, g);
+    });
   }
   return [...groups.values()].map(({ by, ...g }) => {
-    const offers = [...by.values()].map(o => ({ inv: o.inv, qty: o.qty, price: o.sum / o.qty })).sort((a, b) => b.inv.date.localeCompare(a.inv.date));
+    const offers = [...by.values()].map(o => ({ inv: o.inv, qty: o.qty, price: o.sum / o.qty, list: o.lists / o.qty, rows: o.rows, uom: uomOf(o.rows[0].uom) })).sort((a, b) => b.inv.date.localeCompare(a.inv.date));
     const ps = offers.map(o => o.price), min = Math.min(...ps), max = Math.max(...ps);
     // the change over time is between the average prices of the first and the last month
     const months = [...new Set(offers.map(o => monthOf(o.inv.date)))].sort(), from = months[0], to = months[months.length - 1];
     const avg = m => { const x = offers.filter(o => monthOf(o.inv.date) === m); return x.reduce((t, o) => t + o.price * o.qty, 0) / x.reduce((t, o) => t + o.qty, 0); };
-    return { ...g, offers, min, max, extra: offers.reduce((t, o) => t + (o.price - min) * o.qty, 0), from, to, change: (from === to ? ps[0] / ps[ps.length - 1] : avg(to) / avg(from)) - 1 };
+    const all = offers.flatMap(o => o.rows), units = new Set(offers.map(o => o.uom).filter(Boolean));
+    const check = offers.length < 2 || all.every(r => r.ok) ? '' : all.some(r => !r.sure && !r.ok) ? 'לא ברור מה הכמות ומה המחיר באחת החשבוניות'
+      : units.size > 1 ? `יחידות שונות: ${[...units].join(' / ')}` : max / min > FAR ? 'הפרש חריג במחיר. אולי יחידת מידה או אריזה שונה' : '';
+    return { ...g, offers, min, max, from, to, check, extra: check ? 0 : offers.reduce((t, o) => t + (o.price - min) * o.qty, 0), change: (from === to ? ps[0] / ps[ps.length - 1] : avg(to) / avg(from)) - 1 };
   }).sort((a, b) => b.extra - a.extra || b.offers.length - a.offers.length || a.desc.localeCompare(b.desc, 'he'));
 }
 
@@ -75,9 +89,9 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
   useEffect(() => { localStorage.setItem('mor-cmp-ids', JSON.stringify(ids)); }, [ids]);
 
   const put = (id, d) => setData(m => ({ ...m, [id]: d }));
-  const keep = (id, rows, basis) => { put(id, { rows, basis }); localStorage.setItem(`mor-cmp-${id}`, JSON.stringify({ rows, basis })); };
+  const keep = (id, rows, basis) => { put(id, { rows, basis }); localStorage.setItem(`mor-cmp2-${id}`, JSON.stringify({ rows, basis })); };
   const read = async (inv, again) => {
-    const s = !again && saved(`mor-cmp-${inv.id}`);
+    const s = !again && saved(`mor-cmp2-${inv.id}`);
     if (s?.rows?.length) { put(inv.id, { rows: s.rows, basis: s.basis || 'excl' }); return; }
     put(inv.id, { busy: true });
     try {
@@ -93,6 +107,9 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
   const todo = chosen.filter(x => !data[x.id]), reading = chosen.some(x => data[x.id]?.busy);
   useEffect(() => { if (todo.length && !reading) read(todo[0]); }, [todo.length, reading]); // eslint-disable-line
 
+  // the owner checked an item's prices: count it from now on
+  const confirm = i => i.offers.forEach(o => { const d = data[o.inv.id], at = new Set(o.rows.map(r => r.n)); keep(o.inv.id, d.rows.map((r, n) => (at.has(n) ? { ...r, ok: true } : r)), d.basis); });
+  const swap = (inv, n) => { const d = data[inv.id]; keep(inv.id, d.rows.map((r, j) => (j === n ? { ...r, qty: r.unit, unit: r.qty, ok: true, at: r.at && { ...r.at, q: r.at.u, u: r.at.q } } : r)), d.basis); };
   const toggle = x => setIds(a => (a.includes(x.id) ? a.filter(i => i !== x.id) : [...a, x.id]));
   const addMany = xs => setIds(a => [...a, ...xs.map(x => x.id).filter(id => !a.includes(id))]);
 
@@ -100,10 +117,11 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
   const a = months.includes(mA) ? mA : '', b = months.includes(mB) ? mB : '', between = a && b && a !== b;
   const used = between ? chosen.filter(x => [a, b].includes(monthOf(x.date))) : chosen;
   const items = useMemo(() => matchItems(used, data), [ids, data, list, a, b]); // eslint-disable-line
-  const both = items.filter(i => i.offers.length > 1), diff = both.filter(i => i.max - i.min > MIN_DIFF);
+  const copies = copiesOf(used, data);
+  const both = items.filter(i => i.offers.length > 1 && !i.check), doubt = items.filter(i => i.check), diff = both.filter(i => i.max - i.min > MIN_DIFF);
   const ups = both.filter(i => i.change >= SAME), downs = both.filter(i => i.change <= -SAME);
   const extra = diff.reduce((t, i) => t + i.extra, 0);
-  const k = store.skuKey(q), base = show === 'up' ? ups : show === 'down' ? downs : show === 'all' ? items : both;
+  const k = store.skuKey(q), base = show === 'check' ? doubt : show === 'up' ? ups : show === 'down' ? downs : show === 'all' ? items : both;
   const shown = q.trim() ? base.filter(i => i.desc.toLowerCase().includes(q.trim().toLowerCase()) || (k && i.key.includes(k))) : base;
   const oneName = new Set(chosen.map(nameOf)).size < 2;
   const wait = todo.length + (reading ? 1 : 0);
@@ -113,9 +131,9 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
       {!picking && <>
         <div className="cmp-top"><span className="lbl">{chosen.length} חשבוניות בהשוואה</span>
           <span><button className="small" onClick={() => setPicking(true)}>הוספת חשבוניות</button> {chosen.length > 0 && <button className="ghost small" onClick={() => { setIds([]); setPicking(true); }}>ניקוי</button>}</span></div>
-        <ul className="cmp-invs">{chosen.map(x => <Chosen key={x.id} inv={x} name={nameOf(x)} d={data[x.id]} keep={keep} reread={() => read(x, true)} view={() => setView(x)} remove={() => toggle(x)} />)}</ul>
+        <ul className="cmp-invs">{chosen.map(x => <Chosen key={x.id} inv={x} name={nameOf(x)} d={data[x.id]} keep={keep} reread={() => read(x, true)} copy={copies.has(x.id)} view={() => setView({ inv: x })} remove={() => toggle(x)} />)}</ul>
       </>}
-      {picking && <InvoicePicker list={list} rules={rules} nameOf={nameOf} chosen={chosen.map(x => x.id)} onToggle={toggle} onAddMany={addMany} onAdd={onAdd} onAmount={onAmount} setView={setView} onDone={() => setPicking(false)} />}
+      {picking && <InvoicePicker list={list} rules={rules} nameOf={nameOf} chosen={chosen.map(x => x.id)} onToggle={toggle} onAddMany={addMany} onAdd={onAdd} onAmount={onAmount} setView={x => setView({ inv: x })} onDone={() => setPicking(false)} />}
 
       {!picking && chosen.length === 1 && <p className="muted">כדי להשוות צריך לפחות שתי חשבוניות.</p>}
       {!picking && chosen.length > 1 && <>
@@ -130,7 +148,7 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
           <div className={extra > MIN_DIFF ? 'hit' : ''}><small>שילמת יותר</small><b>{money(r2(extra))}</b><small>מול המחיר הזול, לפני מע"מ</small></div>
         </div>
         <div className="chips" role="radiogroup" aria-label="אילו פריטים להציג">
-          {[['both', `משותפים (${both.length})`], ['up', `▲ התייקרו (${ups.length})`], ['down', `▼ הוזלו (${downs.length})`], ['all', `כל הפריטים (${items.length})`]].map(([v, t]) =>
+          {[['both', `משותפים (${both.length})`], ['up', `▲ התייקרו (${ups.length})`], ['down', `▼ הוזלו (${downs.length})`], ...(doubt.length ? [['check', `לבדיקה (${doubt.length})`]] : []), ['all', `כל הפריטים (${items.length})`]].map(([v, t]) =>
             <button key={v} role="radio" aria-checked={show === v} className={show === v ? 'on' : ''} onClick={() => setShow(v)}>{t}</button>)}
         </div>
         <div className="search cmp-find">
@@ -138,37 +156,42 @@ function InvoiceCompare({ invoices, rules, onAdd, onAmount }) {
           <input id="cmp-item-q" type="search" placeholder={'חיפוש פריט: מק"ט או שם'} value={q} onChange={e => setQ(e.target.value)} aria-label="חיפוש פריט" />
         </div>
         {!wait && !shown.length && <p className="muted">{q.trim() ? 'לא נמצא פריט כזה.' : show === 'up' && both.length ? 'אף פריט לא התייקר.' : show === 'down' && both.length ? 'אף פריט לא הוזל.' : 'אין פריטים עם אותו מק"ט ביותר מחשבונית אחת. אפשר לבדוק ב"פריטים" של כל חשבונית שהמק"טים נקראו נכון.'}</p>}
-        <ol className="cmp-list">{shown.map(i => (
-          <li key={i.key} className={`cmp-item${i.offers.length < 2 ? '' : i.change >= SAME ? ' went-up' : i.change <= -SAME ? ' went-down' : ''}`}>
-            <div className="cmp-head"><div><b>{i.desc || 'פריט'}</b><span className="muted small"> · מק"ט <span dir="ltr">{i.sku}</span></span></div>{i.offers.length > 1 && <Change v={i.change} big />}</div>
+        {doubt.length > 0 && show !== 'check' && <p className="cmp-doubt" role="status">{doubt.length === 1 ? 'פריט אחד לא נכנס להשוואה' : `${doubt.length} פריטים לא נכנסו להשוואה`} כי המחיר לא ודאי. <button className="linklike" onClick={() => setShow('check')}>לבדיקה</button></p>}
+        <ol className="cmp-list">{shown.map(i => {
+          const cmp = i.offers.length > 1 && !i.check;
+          return <li key={i.key} className={`cmp-item${!cmp ? '' : i.change >= SAME ? ' went-up' : i.change <= -SAME ? ' went-down' : ''}`}>
+            <div className="cmp-head"><div><b>{i.desc || 'פריט'}</b><span className="muted small"> · מק"ט <span dir="ltr">{i.sku}</span></span></div>{cmp && <Change v={i.change} big />}</div>
+            {i.check && <p className="cmp-doubt">{i.check}. לוחצים על שורה כדי לראות את הפריט בחשבונית.</p>}
             <div className="cmp-bars">{i.offers.map((o, n) => {
-              const prev = i.offers[n + 1], best = i.offers.length > 1 && i.max - i.min > MIN_DIFF && o.price - i.min <= MIN_DIFF;
-              return <button key={o.inv.id} className={`cmp-row cmp-offer${best ? ' best' : ''}`} onClick={() => setView(o.inv)}>
-                <span className="cmp-who">{heMonth(monthOf(o.inv.date))}<small className="muted">{dmy(o.inv.date)} · {oneName ? '' : `${nameOf(o.inv)} · `}{o.qty} יח'</small></span>
-                <b>{money(r2(o.price))}</b>
-                <span className="cmp-tag">{prev && <Change v={o.price / prev.price - 1} />}{best && <small>הכי זול</small>}</span>
+              const prev = i.offers[n + 1], best = cmp && i.max - i.min > MIN_DIFF && o.price - i.min <= MIN_DIFF, off = o.rows.length === 1 ? offOf(o.rows[0]) : o.list > 0 ? Math.round((1 - o.price / o.list) * 1000) / 10 : 0;
+              return <button key={o.inv.id} className={`cmp-row cmp-offer${best ? ' best' : ''}`} onClick={() => setView({ inv: o.inv, key: i.key })}>
+                <span className="cmp-who">{heMonth(monthOf(o.inv.date))}<small className="muted">{dmy(o.inv.date)}{oneName ? '' : ` · ${nameOf(o.inv)}`}</small><small className="muted">כמות: {o.qty}{o.uom ? ` ${o.uom}` : ''}</small></span>
+                <span className="cmp-prices"><small className="muted">ליחידה {money(r2(o.list))}{off > 0 ? ` · הנחה ${off}%` : ''}</small><b>{money(r2(o.price))}</b><small className="muted">{off > 0 ? 'אחרי הנחה' : 'בלי הנחה'}</small></span>
+                <span className="cmp-tag">{prev && cmp && <Change v={o.price / prev.price - 1} />}{best && <small>הכי זול</small>}</span>
               </button>;
             })}</div>
-            {i.offers.length > 1 && Math.abs(i.change) >= SAME && i.from !== i.to && <p className="cmp-change">מ{heMonth(i.from)} ל{heMonth(i.to)}</p>}
+            {cmp && Math.abs(i.change) >= SAME && i.from !== i.to && <p className="cmp-change">מ{heMonth(i.from)} ל{heMonth(i.to)}</p>}
             {i.extra > MIN_DIFF && <p className="cmp-save">הפרש של {money(r2(i.max - i.min))} ליחידה · שילמת {money(r2(i.extra))} יותר מול המחיר הזול</p>}
-          </li>))}</ol>
-        <p className="muted small">כל המחירים ליחידה, לפני מע"מ ואחרי הנחה בשורה. החץ בכל שורה הוא מול הקנייה הקודמת. לחיצה על שורה פותחת את החשבונית.</p>
+            {i.check && <button className="small" onClick={() => confirm(i)}>בדקתי, המחירים נכונים</button>}
+          </li>; })}</ol>
+        <p className="muted small">ההשוואה היא לפי המחיר ליחידה אחרי הנחה, לפני מע"מ. החץ בכל שורה הוא מול הקנייה הקודמת. לחיצה על שורה פותחת את החשבונית ומסמנת בה את הפריט.</p>
       </>}
-      <Preview inv={view} name={view && nameOf(view)} on={view && ids.includes(view.id)} toggle={() => { toggle(view); setView(null); }} close={() => setView(null)} />
+      <Preview inv={view?.inv} name={view && nameOf(view.inv)} focus={view?.key ? (data[view.inv.id]?.rows || []).map((r, n) => ({ ...r, n })).filter(r => codeOf(r) === view.key) : null} basis={view && data[view.inv.id]?.basis}
+        swap={n => swap(view.inv, n)} on={view && ids.includes(view.inv.id)} toggle={() => { toggle(view.inv); setView(null); }} close={() => setView(null)} />
     </section>
   );
 }
 
 // A chosen invoice: how many items were read, whether its prices include VAT, and the items themselves for fixing.
-function Chosen({ inv, name, d, keep, reread, view, remove }) {
+function Chosen({ inv, name, d, keep, reread, view, remove, copy }) {
   const [open, setOpen] = useState(false);
-  const rows = d?.rows || [], noSku = rows.filter(r => !codeOf(r)).length;
-  const set = (i, f, v) => keep(inv.id, rows.map((r, j) => { if (j !== i) return r; const n = { ...r, [f]: f === 'sku' || f === 'desc' ? v : Number(v) || 0 }; if (f === 'qty' || f === 'unit') n.total = r2(n.qty * n.unit); return n; }), d.basis);
+  const rows = d?.rows || [], unsure = rows.filter(r => !r.sure && !r.ok).length, noSku = rows.filter(r => !codeOf(r)).length;
+  const set = (i, f, v) => keep(inv.id, rows.map((r, j) => { if (j !== i) return r; const n = { ...r, [f]: f === 'sku' || f === 'desc' ? v : Number(v) || 0 }; if (f !== 'sku' && f !== 'desc') { n.total = r2(n.qty * n.unit * (1 - (n.disc || 0) / 100)); n.ok = true; } return n; }), d.basis);
   return (
     <li>
       <div className="cmp-inv">
         <div><b>{name}</b><span className="muted small"> · {dmy(inv.date)}</span>
-          <div className="small muted">{!d || d.busy ? 'קורא פריטים…' : d.err ? <span className="err">{d.err}</span> : rows.length ? `${rows.length} פריטים${noSku ? ` · ${noSku} בלי מק"ט` : ''}` : 'לא נמצאו פריטים בקובץ (אולי הוא סרוק)'}</div></div>
+          <div className="small muted">{!d || d.busy ? 'קורא פריטים…' : d.err ? <span className="err">{d.err}</span> : rows.length ? `${rows.length} פריטים${noSku ? ` · ${noSku} בלי מק"ט` : ''}${unsure ? ` · ${unsure} לא ודאיים` : ''}${copy ? ' · עותק כפול, לא נספר' : ''}` : 'לא נמצאו פריטים בקובץ (אולי הוא סרוק)'}</div></div>
         <span>
           {d && !d.busy && <button className="small" aria-expanded={open} onClick={() => setOpen(!open)}>פריטים</button>}
           <button className="ghost small icon" onClick={view} aria-label={`תצוגה מקדימה של ${name}`}>{EYE}</button>
@@ -185,10 +208,12 @@ function Chosen({ inv, name, d, keep, reread, view, remove }) {
           <label>תיאור<input value={r.desc} onChange={e => set(i, 'desc', e.target.value)} /></label>
           <label>כמות<input type="number" inputMode="decimal" min="0" step="any" value={r.qty} onChange={e => set(i, 'qty', e.target.value)} /></label>
           <label>מחיר ליחידה<input type="number" inputMode="decimal" min="0" step="any" value={r.unit} onChange={e => set(i, 'unit', e.target.value)} /></label>
+          <label>הנחה %<input type="number" inputMode="decimal" min="0" max="99.9" step="any" value={r.disc || 0} onChange={e => set(i, 'disc', e.target.value)} /></label>
+          <p className="cmp-net">אחרי הנחה: <b>{money(r2(netOf(r)))}</b></p>
           <button className="ghost danger small" onClick={() => keep(inv.id, rows.filter((_, j) => j !== i), d.basis)}>הסרת הפריט</button>
         </div>)}
         <div className="row-gap">
-          <button className="small" onClick={() => keep(inv.id, [...rows, { sku: '', desc: '', qty: 1, unit: 0, total: 0 }], d.basis || 'excl')}>הוספת פריט</button>
+          <button className="small" onClick={() => keep(inv.id, [...rows, { sku: '', desc: '', qty: 1, unit: 0, disc: 0, total: 0, sure: true, ok: true }], d.basis || 'excl')}>הוספת פריט</button>
           <button className="ghost small" onClick={reread}>קריאה מחדש מהקובץ</button>
         </div>
       </div>}
@@ -196,9 +221,12 @@ function Chosen({ inv, name, d, keep, reread, view, remove }) {
   );
 }
 
-function Preview({ inv, name, on, toggle, close }) {
+// An invoice's pages. With `focus` (the rows of one item): the item's numbers in words, the row itself enlarged, and the
+// row marked on the page, so it is clear what is being compared.
+function Preview({ inv, name, focus, basis, swap, on, toggle, close }) {
   const toast = useToast();
   const [v, setV] = useState({});
+  const rows = focus || [], at = rows.filter(r => r.at), pagesKey = at.map(r => r.at.p).join();
   useEffect(() => {
     if (!inv) return;
     let off = false, url = '';
@@ -207,19 +235,36 @@ function Preview({ inv, name, on, toggle, close }) {
       const blob = await store.invoiceBlob(inv); if (off) return;
       url = URL.createObjectURL(blob);
       const { pdfPages } = await import('../pdf.js');
-      const r = await pdfPages(blob).catch(() => ({ pages: [], total: 0 }));
+      const r = await pdfPages(blob, 3, at.length ? 1600 : 900, at.map(x => x.at.p)).catch(() => ({ pages: [], total: 0 }));
       if (!off) setV({ url, ...r });
     })().catch(e => { if (!off) { toast(e.message); close(); } });
     return () => { off = true; if (url) URL.revokeObjectURL(url); };
-  }, [inv?.id]); // eslint-disable-line
+  }, [inv?.id, pagesKey]); // eslint-disable-line
+  const box = (r, w, pad = 0.006) => ({ left: `${(w[0] - pad) * 100}%`, width: `${(w[1] - w[0] + 2 * pad) * 100}%`, top: `${(r.at.y - r.at.h * 1.15) * 100}%`, height: `${r.at.h * 1.75 * 100}%` });
   return (
     <Sheet open={!!inv} onClose={close} label="תצוגה מקדימה">
       {inv && <>
         <h3>{name}</h3>
         <p className="muted small" style={{ margin: '2px 0 0' }}>{dmy(inv.date)}{inv.amount ? ` · ${money(inv.amount)}` : ''}</p>
+        {rows.map(r => <section key={r.n} className="pv-item" aria-label="הפריט שמושווה">
+          <small>הפריט שמושווה</small><b>{r.desc || 'פריט'}</b><span className="muted small">מק"ט <span dir="ltr">{r.sku}</span></span>
+          <dl>
+            <div className="q"><dt>כמות</dt><dd>{r.qty} {r.uom}</dd></div>
+            <div><dt>מחיר ליחידה</dt><dd>{money(r.unit)}</dd></div>
+            <div><dt>הנחה</dt><dd>{offOf(r) ? `${offOf(r)}%` : 'אין'}</dd></div>
+            <div className="u"><dt>אחרי הנחה</dt><dd>{money(r2(netOf(r)))}</dd></div>
+          </dl>
+          <p className="muted small">{r.qty} × {money(r2(netOf(r)))} = {money(r.total)} {basis === 'incl' ? 'כולל מע"מ' : 'לפני מע"מ'}. כך זה נקרא מהחשבונית.</p>
+          {!r.sure && !r.ok && <button className="small" onClick={() => swap(r.n)}>הכמות והמחיר התחלפו? החלפה</button>}
+        </section>)}
         <div className="pv-pages">
           {!v.pages ? <div className="center muted">טוען את החשבונית…</div>
-            : v.pages.length ? v.pages.map((src, i) => <img key={i} src={src} alt={`עמוד ${i + 1} של החשבונית`} />)
+            : v.pages.length ? v.pages.map((src, i) => { const here = at.filter(r => r.at.p === v.nos[i]);
+              return <div key={i} className="pv-page">
+                {here.map(r => <Zoom key={r.n} src={src} r={r} />)}
+                <div className="pv-sheet"><img src={src} alt={`עמוד ${v.nos[i]} של החשבונית`} />
+                  {here.map(r => <Fragment key={r.n}><i className="pv-row" style={box(r, [0.02, 0.98], 0)} /><i className="pv-num q" style={box(r, r.at.q)} /><i className="pv-num u" style={box(r, r.at.u)} /></Fragment>)}</div>
+              </div>; })
             : <iframe className="pdf" title="החשבונית" src={v.url} />}
           {v.total > (v.pages?.length || 0) && v.pages?.length > 0 && <a className="btn small" href={v.url} target="_blank" rel="noopener">כל {v.total} העמודים</a>}
         </div>
@@ -230,6 +275,22 @@ function Preview({ inv, name, on, toggle, close }) {
       </>}
     </Sheet>
   );
+}
+// The row's numbers, cut out of the page and enlarged: quantity in blue, unit price in orange.
+function Zoom({ src, r }) {
+  const [img, setImg] = useState('');
+  useEffect(() => {
+    let off = false; const im = new Image();
+    im.onload = () => {
+      const W = im.width, H = im.height, all = [r.at.q, r.at.u, r.at.t], x0 = Math.max(0, Math.min(...all.map(b => b[0])) - 0.03), x1 = Math.min(1, Math.max(...all.map(b => b[1])) + 0.03);
+      const y0 = r.at.y - r.at.h * 1.7, y1 = r.at.y + r.at.h * 1.1, c = document.createElement('canvas'), g = c.getContext('2d');
+      c.width = (x1 - x0) * W; c.height = (y1 - y0) * H; g.drawImage(im, x0 * W, y0 * H, c.width, c.height, 0, 0, c.width, c.height);
+      const mark = (b, col) => { g.strokeStyle = col; g.lineWidth = 4; g.strokeRect((b[0] - x0) * W - 7, r.at.h * 0.45 * H, (b[1] - b[0]) * W + 14, r.at.h * 1.75 * H); };
+      mark(r.at.q, '#1f6fd6'); mark(r.at.u, '#d9691e'); if (!off) setImg(c.toDataURL('image/png'));
+    };
+    im.src = src; return () => { off = true; };
+  }, [src]); // eslint-disable-line
+  return img ? <figure className="pv-zoom"><img src={img} alt="השורה בחשבונית, מוגדלת" /><figcaption><span className="q">■ כמות</span><span className="u">■ מחיר ליחידה</span></figcaption></figure> : null;
 }
 
 // Choosing the invoices: search, folders (one per business, as in the Invoices tab), and a preview before choosing.
