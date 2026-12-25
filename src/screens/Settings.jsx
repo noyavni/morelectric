@@ -309,11 +309,11 @@ function LockSetup() {
 function PasskeySetup() {
   const toast = useToast();
   const [ok, setOk] = useState(null), [on, setOn] = useState(!!store.passkeyHere()), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
-  useEffect(() => { lock.lockSupported().then(setOk); }, []);
+  useEffect(() => { lock.lockSupported().then(v => { setOk(v); if (v && !store.passkeyHere()) store.passkeyPrepare('register'); }); }, []);
   const add = async () => {
     setBusy(true); setErr('');
     try { await store.passkeyRegister(); setOn(true); toast(`הכניסה עם ${lock.lockName} הופעלה`); }
-    catch (e) { setErr(e?.name === 'NotAllowedError' ? 'הזיהוי בוטל. נסה שוב.' : e?.name === 'InvalidStateError' ? 'בטלפון הזה כבר יש כניסה עם זיהוי.' : e?.message || 'ההפעלה נכשלה'); }
+    catch (e) { store.passkeyPrepare('register'); setErr(e?.name === 'NotAllowedError' ? 'הזיהוי בוטל. נסה שוב.' : e?.name === 'InvalidStateError' ? 'בטלפון הזה כבר יש כניסה עם זיהוי.' : `ההפעלה נכשלה (${e?.name && e.name !== 'Error' ? e.name + ': ' : ''}${e?.message || 'שגיאה'})`); }
     setBusy(false);
   };
   return <>

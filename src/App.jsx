@@ -71,6 +71,7 @@ function Owner({ page }) {
     <div className="app">
       {store.mode === 'local' && <div className="demo">מצב הדגמה: הנתונים נשמרים רק בדפדפן הזה</div>}
       {error && <div className="demo" role="alert">{error}</div>}
+      <FaceOffer />
       <Screen {...props} />
       <nav className="nav" aria-label="ניווט">
         {tabs.map(([id, label, icon]) => (
@@ -109,6 +110,31 @@ function LockScreen({ onOpen }) {
       </button>
       {err && <p className="err" role="alert">{err}</p>}
       <button className="ghost small" onClick={withPassword}>כניסה עם סיסמה במקום</button>
+    </div>
+  );
+}
+
+// Right after a password sign-in on a phone without Face ID sign-in: one tap to turn it on
+function FaceOffer() {
+  const [show, setShow] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  useEffect(() => { if (sessionStorage.getItem('mor-offer-face') && !store.passkeyHere()) lock.lockSupported().then(ok => { setShow(ok); if (ok) store.passkeyPrepare('register'); }); }, []);
+  if (!show) return null;
+  const close = () => { sessionStorage.removeItem('mor-offer-face'); setShow(false); };
+  const on = async () => {
+    setBusy(true); setErr('');
+    try { await store.passkeyRegister(); close(); }
+    catch (e) { store.passkeyPrepare('register'); setErr(e?.name === 'NotAllowedError' ? 'הזיהוי בוטל. נסה שוב.' : `ההפעלה נכשלה (${e?.name && e.name !== 'Error' ? e.name + ': ' : ''}${e?.message || 'שגיאה'})`); }
+    setBusy(false);
+  };
+  return (
+    <div className="face-offer" role="dialog" aria-label={`כניסה עם ${lock.lockName}`}>
+      <b>להיכנס מעכשיו עם {lock.lockName}?</b>
+      <span className="muted small">בלי מייל וסיסמה. הזיהוי נעשה בטלפון.</span>
+      {err && <span className="err small">{err}</span>}
+      <div className="row-gap" style={{ marginTop: 6 }}>
+        <button className="pri" disabled={busy} onClick={on}>{busy ? 'מזהה…' : 'הפעלה'}</button>
+        <button className="ghost" onClick={close}>לא עכשיו</button>
+      </div>
     </div>
   );
 }

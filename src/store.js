@@ -632,9 +632,21 @@ async function passkeyCall(action, payload = {}) {
   return data;
 }
 export const passkeyHere = () => localStorage.getItem(PK);
+// iPhone opens Face ID only straight after a tap: the server's challenge is fetched beforehand, so the tap goes
+// directly to the phone. A challenge is good for 5 minutes; a fresh one is fetched after 4.
+const ready = { login: null, register: null };
+async function prepared(kind) {
+  const r = ready[kind]; ready[kind] = null;
+  if (r && Date.now() - r.at < 4 * 60 * 1000) return r.options;
+  return passkeyCall(kind === 'login' ? 'login-options' : 'register-options');
+}
+export async function passkeyPrepare(kind) {
+  if (!sb) return;
+  try { ready[kind] = { at: Date.now(), options: await passkeyCall(kind === 'login' ? 'login-options' : 'register-options') }; } catch { ready[kind] = null; }
+}
 export async function passkeyRegister() {
   if (!sb) throw new Error('בהדגמה אין כניסה אמיתית');
-  const optionsJSON = await passkeyCall('register-options');
+  const optionsJSON = await prepared('register');
   const response = await startRegistration({ optionsJSON });
   const { id } = await passkeyCall('register', { response });
   localStorage.setItem(PK, id);
@@ -645,8 +657,10 @@ export async function passkeyRemove() {
 }
 export async function passkeyLogin() {
   if (!sb) throw new Error('בהדגמה אין כניסה אמיתית');
-  const optionsJSON = await passkeyCall('login-options');
-  const response = await startAuthentication({ optionsJSON });
+  const optionsJSON = await prepared('login');
+  let response;
+  try { response = await startAuthentication({ optionsJSON }); }
+  finally { passkeyPrepare('login'); }  // ready for another try
   const { token_hash } = await passkeyCall('login', { response });
   const { error } = await sb.auth.verifyOtp({ token_hash, type: 'magiclink' });
   if (error) throw new Error(error.message);
