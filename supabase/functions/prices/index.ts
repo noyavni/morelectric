@@ -1,8 +1,6 @@
-// Store prices by catalogue number (מק"ט), for comparing a supplier's invoice.
-// For each store the function tries the common shop systems in turn: the WooCommerce Store API, Shopify's search,
-// and the shop's own search page, then reads the product page's structured data (JSON-LD) and its text.
-// A price is returned only when the item number appears on the product exactly, the price is above 0, and the page says
-// whether it includes VAT. Anything uncertain is left out (no "call for price", no "from", no guessing about VAT).
+// Store prices for comparing a supplier's invoice. "find": looks for the item's page in one store through an outside
+// search engine, then reads the page. "page": reads a product page the owner pasted or that was found before.
+// A price is returned only when it is above 0 and the page says whether it includes VAT (no "call for price", no guessing).
 // Nothing is saved here: the app shows the results and saves them under the owner's account.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { fits, modelsOf } from './match.ts';
@@ -58,8 +56,8 @@ const text = async (r: Response | null) => (r && r.ok ? (await r.text()).slice(0
 const strip = (h: string) => h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/g, ' ').replace(/&quot;|&#34;/g, '"').replace(/&amp;/g, '&').replace(/&#8362;|&#x20aa;/gi, '₪').replace(/\s+/g, ' ');
 
 // Whether the shown price includes VAT, from the words near it on the page (or the whole page when it says it once).
-const INCL = /כולל(?:ים|ת)?\s*(?:את\s*)?ה?מע["״'׳]?מ|כולל\s*מס|מחיר(?:ים)?\s*כוללי?ם?\s*מע|incl(?:uding|\.)?\s*VAT|VAT\s*incl/i;
-const EXCL = /לא\s*כולל(?:ים|ת)?\s*(?:את\s*)?ה?מע["״'׳]?מ|ללא\s*מע["״'׳]?מ|לפני\s*מע["״'׳]?מ|\+\s*מע["״'׳]?מ|בתוספת\s*מע["״'׳]?מ|excl(?:uding|\.)?\s*VAT|\+\s*VAT|before\s*VAT/i;
+const INCL = /כולל(?:ים|ת)?\s*(?:את\s*)?ה?מע["״”“„'׳’]{0,2}מ|כולל\s*מס|מחיר(?:ים)?\s*כוללי?ם?\s*מע|incl(?:uding|\.)?\s*VAT|VAT\s*incl/i;
+const EXCL = /לא\s*כולל(?:ים|ת)?\s*(?:את\s*)?ה?מע["״”“„'׳’]{0,2}מ|ללא\s*מע["״”“„'׳’]{0,2}מ|לפני\s*מע["״”“„'׳’]{0,2}מ|\+\s*מע["״”“„'׳’]{0,2}מ|בתוספת\s*מע["״”“„'׳’]{0,2}מ|excl(?:uding|\.)?\s*VAT|\+\s*VAT|before\s*VAT/i;
 function vatOf(page: string, near?: string): 'incl' | 'excl' | '' {
   for (const t of [near || '', page]) {
     const e = EXCL.test(t), i = INCL.test(t.replace(new RegExp(EXCL.source, 'gi'), ' '));
@@ -118,75 +116,6 @@ async function readProduct(url: string, sku: string, d: { store: string; domain:
   const vat = vatMg || vatOf('', near) || vatLd || vatOf(plain);
   if (!vat) return null;
   return { ...d, title: title.slice(0, 160), price, vat, url, via };
-}
-
-async function searchStore(d: { store: string; domain: string }, sku: string, desc: string): Promise<Hit | Miss> {
-  const base = `https://${d.domain}`, q = encodeURIComponent(sku);
-  // 1. WooCommerce Store API (JSON, has the SKU field)
-  for (const path of [`/wp-json/wc/store/v1/products?search=${q}&per_page=5`, `/wp-json/wc/store/products?search=${q}&per_page=5`]) {
-    const r = await get(base + path);
-    if (!r?.ok || !/json/.test(r.headers.get('content-type') || '')) continue;
-    const list = await r.json().catch(() => null);
-    if (!Array.isArray(list)) continue;
-    const p = list.find((p: any) => key(p.sku) === sku) || list.find((p: any) => hasSku(`${p.sku} ${p.name}`, sku));
-    if (!p) return { ...d, why: 'לא נמצא באתר' };
-    // the Store API shows the price as the shop displays it: the product page says whether that includes VAT
-    const same = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '') === d.domain.replace(/^www\./, ''); } catch { return false; } };
-    const viaPage = p.permalink && same(p.permalink) ? await readProduct(p.permalink, sku, d, 'woocommerce') : null;
-    if (viaPage) return viaPage;
-    return { ...d, why: 'לא כתוב באתר אם המחיר כולל מע"מ' };
-  }
-  // 2. Shopify search
-  {
-    const r = await get(`${base}/search/suggest.json?q=${q}&resources[type]=product&resources[limit]=5`);
-    if (r?.ok && /json/.test(r.headers.get('content-type') || '')) {
-      const j = await r.json().catch(() => null), list = j?.resources?.results?.products || [];
-      for (const p of list.slice(0, 3)) { const h = await readProduct(new URL(p.url, base).href, sku, d, 'shopify'); if (h) return h; }
-      if (j?.resources) return { ...d, why: list.length ? 'לא נמצא מחיר ברור' : 'לא נמצא באתר' };
-    }
-  }
-  // 3. Magento: the store code and the search form's address come from the home page (e.g. /b2c/catalogsearch/result/)
-  const home = await text(await get(base + '/'));
-  const action = home.match(/<form[^>]+action=["']([^"']*catalogsearch\/result[^"']*)["']/i)?.[1];
-  const magento = !!action || /Magento|mage\/|requirejs-config|data-mage-init/i.test(home);
-  if (magento) {
-    const searchUrl = action ? new URL(action, base) : new URL('/catalogsearch/result/', base);
-    const prefix = searchUrl.pathname.replace(/catalogsearch\/result\/?$/, '');  // e.g. /b2c/
-    const code = prefix.replace(/\//g, '');
-    const gq = `{products(search:${JSON.stringify(sku)},pageSize:5){items{sku name url_key url_suffix}}}`;
-    for (const gpath of [`${prefix}graphql`, '/graphql']) {
-      const r = await get(`${base}${gpath}?query=${encodeURIComponent(gq)}`);
-      if (!r?.ok || !/json/.test(r.headers.get('content-type') || '')) continue;
-      const items = (await r.json().catch(() => null))?.data?.products?.items;
-      if (!Array.isArray(items)) continue;
-      const exact = items.find((p: any) => key(p.sku) === sku), p = exact || items.find((p: any) => hasSku(`${p.sku} ${p.name}`, sku));
-      if (!p) break;  // the shop answered: try its search page too (another number field may hold it)
-      for (const u of [`${base}${prefix}${p.url_key}${p.url_suffix ?? '.html'}`, `${base}/${p.url_key}${p.url_suffix ?? '.html'}`]) {
-        const h = await readProduct(u, sku, d, 'magento', !!exact); if (h) return h;
-      }
-      return { ...d, why: 'נמצא באתר, אבל לא כתוב בו אם המחיר כולל מע"מ' };
-    }
-    if (code) note(`${d.domain}`, `Magento, קוד חנות ${code}`);
-  }
-  // 4. the shop's search page: product links from the results, then each product page
-  const formPath = action ? new URL(action, base).pathname + `?q=${q}` : '';
-  for (const path of [...(formPath ? [formPath] : []), `/?s=${q}&post_type=product`, `/search?q=${q}`, `/catalogsearch/result/?q=${q}`, `/search/?q=${q}`, `/?s=${q}`]) {
-    const r = await get(base + path), html = await text(r);
-    if (!html) continue;
-    if (r?.url && new URL(r.url).pathname !== new URL(base + path).pathname && hasSku(html, sku)) {  // redirected straight to the product
-      const h = await readProduct(r.url, sku, d, 'search'); if (h) return h;
-    }
-    const links = [...new Set([...html.matchAll(/href=["']([^"'#]+)["']/gi)].map(m => m[1])
-      .filter(u => /\/(product|products|item|p|catalog|shop)\/|[?&](product|p|id)=|\.html(?:\?|$)/i.test(u) && !/catalogsearch|\/customer\/|\/checkout\/|\/cms\//i.test(u)).map(u => { try { return new URL(u, base).href; } catch { return ''; } })
-      .filter(u => u && new URL(u).hostname.replace(/^www\./, '') === d.domain.replace(/^www\./, '')))];
-    // links whose text or address carries the item number come first
-    links.sort((a, b) => Number(hasSku(b, sku)) - Number(hasSku(a, sku)));
-    for (const u of links.slice(0, 4)) { const h = await readProduct(u, sku, d, 'search'); if (h) return h; }
-    if (links.length) return { ...d, why: 'לא נמצא מוצר עם המק"ט הזה ומחיר ברור' };
-  }
-  const r = await rulesOf(d.domain);
-  const blocked = r.some(x => x === '/') || trace.filter(t => /robots/.test(t.s)).length >= 3;
-  return { ...d, why: blocked ? 'החנות לא מאפשרת חיפוש אוטומטי: מחפשים בעצמכם ומדביקים קישור למוצר' : 'לא זמין לבדיקה (לא הצלחתי לחפש באתר)' };
 }
 
 // Finding the item's page through an outside search engine (Tavily, free monthly quota; key in the TAVILY_API_KEY secret):
@@ -264,19 +193,5 @@ Deno.serve(async req => {
     const r = await webFind({ store: String(body.store || '').slice(0, 60), domain }, codes, desc);
     return json('price' in r ? { found: r } : { missed: { ...r, trace } });
   }
-  const sku = key(body.sku), desc = String(body.desc || '').slice(0, 120);
-  const stores = (Array.isArray(body.stores) ? body.stores : []).slice(0, 8)
-    .map((s: any) => ({ store: String(s?.[0] || s?.store || '').slice(0, 60), domain: String(s?.[1] || s?.domain || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') }))
-    .filter((s: any) => s.store && okDomain(s.domain));
-  if (sku.length < 4) return json({ error: 'צריך מק"ט של 4 תווים לפחות' }, 400);
-  if (!stores.length) return json({ error: 'אין חנויות לחיפוש' }, 400);
-  // one store at a time, so each store's report holds only its own addresses
-  const res: any[] = [];
-  for (const d of stores) {
-    trace = [];
-    const r: any = await searchStore(d, sku, desc).catch(() => ({ ...d, why: 'שגיאה בחיפוש' }));
-    if (!('price' in r)) r.trace = trace;
-    res.push(r);
-  }
-  return json({ sku, found: res.filter((r: any) => 'price' in r), missed: res.filter((r: any) => !('price' in r)) });
+  return json({ error: 'צריך לרענן את האפליקציה' }, 400);
 });

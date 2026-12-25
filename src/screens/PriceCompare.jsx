@@ -109,7 +109,7 @@ export default function PriceCompare({ invoices, rules = {}, onAdd, onAmount }) 
       else if (r.missed) missed.push(r.missed);
     }
     if (/מפתח|מכסת/.test(missed[0]?.why || '')) stop = missed[0].why;
-    else { const m = saved('mor-cmp-miss') || {}, k = store.skuKey(l.sku); if (found.length) delete m[k]; else m[k] = Date.now(); localStorage.setItem('mor-cmp-miss', JSON.stringify(m)); }
+    else { const m = saved('mor-cmp-miss2') || {}, k = store.skuKey(l.sku); if (found.length) delete m[k]; else m[k] = Date.now(); localStorage.setItem('mor-cmp-miss2', JSON.stringify(m)); }
     const kept = [];
     for (const f of found) {
       try { kept.push(await store.savePrice({ sku: l.sku, store: f.store, price: f.price, vat: f.vat, url: f.url, title: f.title || l.desc })); } catch { /* not a valid price */ }
@@ -120,7 +120,7 @@ export default function PriceCompare({ invoices, rules = {}, onAdd, onAmount }) 
     return kept.length;
   };
   const searchAll = async (list = rows, freshOnly = false) => {
-    const recent = k => prices.some(p => p.sku === k && Date.now() - new Date(p.checkedAt) < DAY) || !prices.some(p => p.sku === k) && Date.now() - ((saved('mor-cmp-miss') || {})[k] || 0) < 14 * DAY;  // not found lately: don't spend the free quota again
+    const recent = k => prices.some(p => p.sku === k && Date.now() - new Date(p.checkedAt) < DAY) || !prices.some(p => p.sku === k) && Date.now() - ((saved('mor-cmp-miss2') || {})[k] || 0) < 14 * DAY;  // not found lately: don't spend the free quota again
     const todo = (list || []).filter(r => store.skuKey(r.sku).length >= 4 && !(freshOnly && recent(store.skuKey(r.sku))));
     if (!todo.length) { if (!freshOnly) toast('אין פריטים עם מק"ט לחיפוש'); return; }
     let n = 0, i = 0, fail = '';
