@@ -455,8 +455,14 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .cmp-row.cmp-offer{width:100%;grid-template-columns:minmax(0,1fr) auto 4.6em;text-align:start;border:0;color:var(--ink);font-weight:400;min-height:44px}
 .cmp-row.cmp-offer.best b,.cmp-row.cmp-offer.best .cmp-tag{color:var(--green)}
 .cmp-who{display:grid}.cmp-row .cmp-who small.muted{font-size:12.5px;grid-row:auto}.cmp-tag{font-size:13px;text-align:end;font-variant-numeric:tabular-nums}
-.cmp-change{margin:6px 0 0;font-weight:600;font-size:14.5px}.cmp-change.down{color:var(--green)}
+.cmp-change{margin:6px 0 0;font-size:14px;color:var(--mute)}
 .pick-check{flex:1;min-width:0;display:flex;align-items:center;gap:10px;margin:0;min-height:48px;cursor:pointer;color:var(--ink);font-weight:400}
 .pick-check input{width:22px;height:22px;margin:0;flex:none;accent-color:var(--copper)}.pick-check .pick-main{min-width:0;overflow:hidden}
 .pick-done{width:100%;min-height:50px;margin-top:10px;position:sticky;bottom:calc(84px + env(safe-area-inset-bottom));z-index:2}
 .cmp-months{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 12px}.cmp-months label{margin:0;font-size:14px}.cmp-months select{margin-top:2px}
+.chg{--c:var(--mute);display:inline-flex;align-items:center;gap:4px;color:var(--c);font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}.chg i{font-style:normal;font-size:.8em}
+.chg.up{--c:var(--red)}.chg.down{--c:var(--green)}
+.chg.big{flex:none;padding:4px 10px;border-radius:999px;font-size:15px;background:color-mix(in srgb,var(--c) 13%,var(--surface));border:1px solid color-mix(in srgb,var(--c) 45%,transparent)}
+.cmp-item.went-up{border-inline-start:4px solid var(--red)}.cmp-item.went-down{border-inline-start:4px solid var(--green)}
+.cmp-tag{display:grid;justify-items:end}.cmp-ud{display:flex;gap:10px}
+.cmp-save{color:var(--ink)}.cmp-sum .hit{border-color:var(--line);background:var(--surface)}.cmp-sum .hit b{color:var(--ink)}
