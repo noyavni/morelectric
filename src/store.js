@@ -70,6 +70,13 @@ function finishSamples(data) {
       finishedAt: `${addDays(t, -3)}T12:10:00.000Z`, finalPrice: 680, extras: [{ name: 'ממסר פחת', qty: 1, price: 80 }] });
   data.morning = data.morning?.connected ? data.morning : { connected: true, sandbox: false }; data.finish1 = true;
 }
+// Billed and not paid yet, to try "מי חייב לי" with
+function owedSamples(data) {
+  const t = today(), add = (id, ago, title, clientName, phone, address, total, number) => data.jobs.push({ id, day: addDays(t, -ago), start: 10, duration: 2, kind: 'job', status: 'approved', note: '', attachments: [], category: 'install', title, clientName, phone, address,
+    finishedAt: `${addDays(t, -ago)}T12:00:00.000Z`, billedAt: `${addDays(t, -ago)}T12:05:00.000Z`, finalPrice: total, extras: [], morning: { docs: [{ type: 305, id: `demo-${id}`, number, url: '', total, date: addDays(t, -ago) }] } });
+  add('owe1', 41, 'החלפת לוח חשמל', 'גיא רוזן', '050-5550177', 'הנשיא 8, גדרה', 2400, '0981'); add('owe2', 18, 'תאורת גינה', 'הילה קפלן', '053-5550129', 'האלה 15, יבנה', 890, '0993');
+  add('owe3', 5, 'נקודה למזגן', 'הילה קפלן', '053-5550129', 'האלה 15, יבנה', 350, '0998'); data.owed1 = true;
+}
 function loadLocal() {
   try {
     const v = JSON.parse(localStorage.getItem(LS));
@@ -90,6 +97,7 @@ function loadLocal() {
       }
       // One-time: jobs to try "סיימתי" with, and Morning's demo connection
       if (!v.finish1) { finishSamples(v); localStorage.setItem(LS, JSON.stringify(v)); }
+      if (!v.owed1) { owedSamples(v); localStorage.setItem(LS, JSON.stringify(v)); }
       return v;
     }
   } catch { /* fall through */ }
@@ -109,7 +117,7 @@ function loadLocal() {
     reapprove1: true, sample10: true, samplePics: true, cats: true,
   }, 10);
   seed.jobs = seed.jobs.map(j => j.kind !== 'block' && !j.category ? { ...j, category: guessCategory(`${j.title || ''} ${j.note || ''}`) } : j);
-  finishSamples(seed);
+  finishSamples(seed); owedSamples(seed);
   return seed;
 }
 let local = mode === 'local' ? loadLocal() : null;

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import * as store from '../store.js';
 import { Sheet, useToast } from '../components.jsx';
+import Owed, { debtors } from './Owed.jsx';
 import { dayLabel, hh, today, waLink, telLink, buildClients, phoneKey, cityOf } from '../util.js';
 
 // Clients come from the calendar (grouped by phone), with what the owner saved about each one on top:
 // edited details, city, a private note, and the returning / favorite marks. Favorites come first.
-export default function Clients({ jobs, clients: saved, reload }) {
+export default function Clients({ jobs, clients: saved, reload, profile, sub }) {
   const toast = useToast();
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(null);
@@ -20,11 +21,14 @@ export default function Clients({ jobs, clients: saved, reload }) {
     try { await store.saveClient(record(c, { favorite: !c.favorite })); reload(); toast(c.favorite ? `${c.name} הוסר/ה מהמועדפים` : `${c.name} סומן/ה כלקוח מועדף`); }
     catch (e) { toast(e.message || 'השמירה נכשלה'); }
   };
+  const owing = debtors(jobs).length;
   const counts = { fav: all.filter(c => c.favorite).length, ret: all.filter(c => c.returning).length };
   return (
     <>
       <header className="top"><div className="bar"><div><h1>לקוחות</h1><p>{all.length} לקוחות{counts.fav ? ` · ${counts.fav} מועדפים` : ''}</p></div></div></header>
       <main>
+        <div className="seg-nav" role="tablist"><a role="tab" aria-selected={sub !== 'owed'} className={sub !== 'owed' ? 'on' : ''} href="#/clients">כל הלקוחות</a><a role="tab" aria-selected={sub === 'owed'} className={sub === 'owed' ? 'on' : ''} href="#/clients/owed">מי חייב לי{owing > 0 && ` (${owing})`}</a></div>
+        {sub === 'owed' ? <Owed jobs={jobs} clients={saved} profile={profile} reload={reload} /> : <>
         <label htmlFor="cq" className="muted" style={{ marginTop: 0 }}>חיפוש לפי שם, עיר, טלפון או כתובת</label>
         <input id="cq" type="search" value={q} onChange={e => setQ(e.target.value)} />
         <div className="chips" role="radiogroup" aria-label="סינון">
@@ -63,7 +67,7 @@ export default function Clients({ jobs, clients: saved, reload }) {
             );
           })}
           {!list.length && <div className="empty">{s || only !== 'all' ? 'לא נמצאו לקוחות' : 'לקוחות יופיעו כאן אחרי העבודה הראשונה'}</div>}
-        </div>
+        </div></>}
       </main>
       <EditClient client={edit} onClose={() => setEdit(null)} reload={reload} />
     </>

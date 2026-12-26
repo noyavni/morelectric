@@ -3,6 +3,7 @@ import * as store from '../store.js';
 import { Sheet, MessageSheet, useToast, Logo, copy, Attachments } from '../components.jsx';
 import MorningDoc, { MorningDocs } from './MorningDoc.jsx';
 import { FinishPanel, FinishSheet, FINISH_LABEL, Unbilled, canFinish, docFor, finishState } from './FinishJob.jsx';
+import { OwedLine } from './Owed.jsx';
 import { Colleagues } from './Settings.jsx';
 import { DAY_NAMES, addDays, today, parseDay, dayLabel, hh, durText, hoursFor, holding, isPast, overlaps, room, freeHours, confirmText, reminderText, waLink, colleagueText, transferClientText, transferUrl, transferState, transferLabel, TRANSFER_STATES, uid, money, phoneKey, catIcon, categoryOf } from '../util.js';
 
@@ -85,6 +86,7 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
       </header>
       <main>
         <Unbilled jobs={jobs} onBill={j => bill(j)} onFinish={setFin} onOpen={setOpen} reload={reload} />
+        <OwedLine jobs={jobs} />
         <TransferAnswers jobs={jobs} profile={profile} reload={reload} onMessage={setMsg} onTransfer={setTransfer} />
         <div className="cols">
           <section aria-label="סדר היום">

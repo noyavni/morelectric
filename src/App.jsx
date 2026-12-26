@@ -28,10 +28,10 @@ export default function App() {
   const arg = decodeURIComponent(route[1] || '');
   const own = !['book', 'quote', 'transfer'].includes(route[0]);
   useEffect(() => { if (!own) window.splash?.(100); }, [own]);  // client pages show their own loading
-  return <ToastProvider>{route[0] === 'book' ? <Booking slug={arg} /> : route[0] === 'quote' ? <Quote token={arg} /> : route[0] === 'transfer' ? <Transfer token={arg} /> : <Owner page={route[0]} />}</ToastProvider>;
+  return <ToastProvider>{route[0] === 'book' ? <Booking slug={arg} /> : route[0] === 'quote' ? <Quote token={arg} /> : route[0] === 'transfer' ? <Transfer token={arg} /> : <Owner page={route[0]} sub={route[1] || ''} />}</ToastProvider>;
 }
 
-function Owner({ page }) {
+function Owner({ page, sub }) {
   const [user, setUser] = useState(undefined);
   const [profile, setProfile] = useState(undefined);
   const [jobs, setJobs] = useState([]);
@@ -65,7 +65,7 @@ function Owner({ page }) {
   if (!profile) return <Settings onboarding profile={null} onSaved={setProfile} />;
 
   const pending = jobs.filter(j => j.status === 'pending').length;
-  const props = { profile, jobs, clients, reload, setProfile };
+  const props = { sub, profile, jobs, clients, reload, setProfile };
   const screens = { calendar: Calendar, requests: Requests, invoices: Invoices, compare: CompareScreen, prices: PriceList, clients: Clients, settings: Settings };
   const Screen = screens[page] || Calendar;
   const tabs = [['calendar', 'יומן', 'cal'], ['requests', 'בקשות', 'inbox'], ['invoices', 'חשבוניות', 'doc'], ['compare', 'השוואה', 'scale'], ['prices', 'מחירון', 'tag'], ['clients', 'לקוחות', 'people'], ['settings', 'הגדרות', 'gear']];

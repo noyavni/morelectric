@@ -78,6 +78,15 @@ export const transferLabel = j => {
 export const transferClientText = (p, j, c) => `${hi(j)}, עדכון קטן: העבודה ${whenWord(j.day)} ב-${hh(j.start)}${at(j)} תתבצע על ידי ${c.name}${c.trade ? ` (${c.trade})` : ''}. המועד נשאר כמו שקבענו.\nהטלפון: ${c.phone}\nאם יש שאלות, אפשר לכתוב לי או ישירות ל${firstName(c.name)}.\n${sign(p)}`;
 export const reminderText = (p, j) => `${hi(j)}, רק תזכורת קטנה: נתראה מחר ב-${hh(j.start)}${at(j)}.\nאם משהו השתנה, לכתוב לי ונסתדר.\n${sign(p)}`;
 
+// A payment reminder for everything one client owes: gentle at first, clearer after two weeks and after a month.
+export function debtText(p, c) {
+  const n = c.items.length, first = firstName(c.name), day = o => { const [, m, d] = (o.since.length > 10 ? new Date(o.since).toLocaleDateString('en-CA') : o.since).split('-'); return `${+d}.${+m}`; };
+  const what = o => o.job.title || o.job.note || 'העבודה', inv = o => (o.doc?.url ? `\n${o.doc.url}` : '');
+  const open = c.days >= 30 ? 'התשלום הבא עדיין פתוח אצלי כבר יותר מחודש:' : c.days >= 14 ? 'רציתי להזכיר שהתשלום הבא עדיין פתוח:' : 'רק תזכורת קטנה לגבי תשלום:';
+  const lines = c.items.map(o => `${what(o)} (${day(o)}): ${money(o.left)}${inv(o)}`).join('\n');
+  return `היי${first ? ` ${first}` : ''}, מה שלומך?\n${open}\n${lines}${n > 1 ? `\nסה"כ: ${money(c.total)}` : ''}\n${c.days >= 30 ? 'אשמח לדעת מתי אפשר להסדיר את זה.' : 'אשמח אם אפשר להסדיר כשנוח.'} אם כבר שולם, אפשר להתעלם.\n${sign(p)}`;
+}
+
 // Clients are matched by phone digits. The city is the part after the last comma of the address.
 export const phoneKey = p => String(p || '').replace(/\D/g, '').replace(/^972/, '0');
 export const cityOf = a => { const parts = String(a || '').split(',').map(x => x.trim()).filter(Boolean); return parts.length > 1 ? parts.at(-1) : ''; };

@@ -120,13 +120,14 @@ export default function MorningDoc({ req, profile, reload, onClose, onMessage })
     try {
       const m = await store.morning('create', { doc: payload() });
       const doc = { type: d.type, id: m.id, number: m.number, url: m.url || '', total: hasRows(d.type) ? gross : paid, date: today() };
+      const billed = job.finalPrice ?? (earlier.filter(x => [300, 305].includes(Number(x.type))).pop()?.total || 0);
       const morning = { ...(job.morning || {}), docs: [...earlier, doc] };
       if (d.type === 10) Object.assign(morning, { id: m.id, number: m.number, url: m.url || '' });
       const changes = d.type === 10
         ? { price: total, priceNote: d.rows.length > 1 ? d.rows.map(r => r.description).join(', ') : '', quoteStatus: 'sent', quoteToken: job.quoteToken || uid() }
         : !isPast(job.day, job.start) ? {}  // an advance, before the job: the job itself is still open
         : [300, 305, 320].includes(d.type) ? { billedAt: new Date().toISOString(), finishedAt: job.finishedAt || new Date().toISOString(), finalPrice: gross, ...(d.type === 320 ? { paidAt: d.pay.date } : {}) }
-        : d.type === 400 ? { paidAt: d.pay.date } : {};
+        : d.type === 400 && paid + earlier.filter(x => x.type === 400).reduce((t, x) => t + (x.total || 0), 0) >= billed - 0.01 ? { paidAt: d.pay.date } : {};  // a part payment leaves the rest open
       const saved = await store.saveJob({ ...job, ...changes, morning });
       if (d.client.email && d.client.email !== who.email) {
         const key = phoneKey(d.client.phone || job.phone);
