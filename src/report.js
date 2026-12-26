@@ -14,8 +14,9 @@ export function yearReport(items, year) {
 }
 const docOf = x => (x.subject || x.fileName || '').replace(/\.pdf$/i, '').replace(/^\s*(fwd?|re|הועבר)\s*:\s*/i, '').trim();
 
+// a text cell for Excel; one that starts like a formula is kept as text
+const q = s => { const t = String(s); return `"${(/^[=+\-@\t]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`; };
 export function reportCsv(r, store) {
-  const q = s => { const t = String(s); return `"${(/^[=+\-@\t]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`; };
   const rows = [[q(`תשלומים ל${store}`), r.year], [], ['תאריך תשלום', 'תאריך חשבונית', 'מסמך', 'סכום כולל מע"מ'].map(q)];
   r.paid.forEach(x => rows.push([dmy(x.paidAt), dmy(x.date), q(docOf(x)), x.amount == null ? '' : x.owed]));
   rows.push([], [q('סיכום לפי חודש')]); r.months.forEach(m => rows.push([q(m.name), '', '', m.total]));
@@ -155,6 +156,31 @@ export async function refundPdf({ items, store, owner, phone, vat, day }) {
   return p.done('המחירים ליחידה, לפני מע"מ, לפי החשבוניות.');
 }
 
+// The price list of one supplier. rows: [{ sku, desc, uom, list, off, price, date, doubt }], prices per unit; vat: whether they include VAT.
+export function pricesCsv(rows, store, vat) {
+  const n = x => (x == null ? '' : Math.round(x * 100) / 100);
+  const out = [[q(`מחירון ${store}`), q(vat ? 'כולל מע"מ' : 'לפני מע"מ')], [], ['מק"ט', 'פריט', 'יחידה', 'מחיר לפני הנחה', 'הנחה %', 'מחיר אחרי הנחה', 'נכון לתאריך', 'הערה'].map(q)];
+  // a long catalogue number stays text, or Excel would round it
+  rows.forEach(r => out.push([r.sku ? `"=""${r.sku.replace(/"/g, '')}""${'"'}` : '', q(r.desc), q(r.uom), n(r.list), r.price == null ? '' : r.off, n(r.price), dmy(r.date), r.doubt ? q('לבדיקה') : '']));
+  return new Blob(['\ufeff' + out.map(x => x.join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+}
+export async function pricesPdf(rows, store, vat, day) {
+  const p = await paper(), { text, line, fit, box } = p, m2 = n => money(Math.round(n * 100) / 100), grey = '#5b6572'; let y;
+  const cols = [['פריט', R - 14], ['מק"ט', R - 390], ['לפני הנחה', R - 605], ['הנחה', R - 725], ['נכון ל-', R - 795]];
+  const head = () => { box(y, 46, '#eef1f5'); cols.forEach(([t, x]) => text(t, x, y + 31, { size: 19, bold: true })); text('מחיר', M + 14, y + 31, { size: 19, bold: true, left: true }); y += 46; };
+  p.page(); y = M;
+  text(`מחירון ${store}`, R, y + 40, { size: 44, bold: true }); y += 88;
+  text(`${rows.length} פריטים · המחירים ליחידה, אחרי הנחה, ${vat ? 'כולל מע"מ' : 'לפני מע"מ'} · הופק ב-${dmy(day)}`, R, y, { color: grey }); y += 28; line(y, '#b4642a', 4); y += 26; head();
+  for (const r of rows) {
+    if (y + 44 > H - 120) { p.page(); y = M; head(); }
+    const o = { size: 21 };
+    text(fit(r.desc || 'פריט', 355, '400 21px'), R - 14, y + 30, o); text(fit(r.sku || '-', 203, '400 21px'), R - 390, y + 30, o);
+    if (r.price != null) { text(m2(r.list), R - 605, y + 30, o); text(r.off > 0 ? `${r.off}%` : '-', R - 725, y + 30, o); }
+    text(dmy(r.date), R - 795, y + 30, { ...o, color: grey }); text(r.price == null ? 'לבדיקה' : `${m2(r.price)}${r.doubt ? ' *' : ''}`, M + 14, y + 30, { ...o, bold: true, left: true }); y += 44; line(y - 2);
+  }
+  return p.done(`המחיר האחרון ששולם, לפי החשבוניות.${rows.some(r => r.doubt) ? ' * מחיר לבדיקה.' : ''}`);
+}
+
 // On a phone: the share sheet (save, WhatsApp, email); on a computer: a download. Returns what to tell the user, if anything.
 export async function shareFile(blob, name) {
   if (framed) return 'בהדגמה בתוך Claude אי אפשר להוריד קבצים. באתר עצמו הדוח יישמר או ישותף.';
@@ -165,7 +191,7 @@ export async function shareFile(blob, name) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   return 'הדוח ירד';
 }
-export const sharePdf = (blob, name) => shareFile(blob, `${name.replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 80)}.pdf`);
+export const sharePdf = (blob, name, ext = 'pdf') => shareFile(blob, `${name.replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 80)}.${ext}`);
 // A minimal PDF: one full-page JPEG per page.
 function pdfOf(jpgs) {
   const enc = new TextEncoder(), parts = [], at = []; let len = 0;

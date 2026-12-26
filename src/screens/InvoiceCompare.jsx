@@ -7,7 +7,7 @@ import { searchInvoices, folderNamesOf } from './Invoices.jsx';
 
 // Comparing item prices between the owner's own invoices, by catalogue number (מק"ט).
 // Items are read from each PDF on the device and kept there (localStorage); nothing goes to outside services.
-const VAT = 0.18;
+export const VAT = 0.18;
 const MIN_DIFF = 0.005;
 const saved = k => { try { return JSON.parse(localStorage.getItem(k)) || null; } catch { return null; } };
 const r2 = n => Math.round(n * 100) / 100;
@@ -17,7 +17,7 @@ const heMonth = m => new Date(`${m}-15T12:00:00`).toLocaleDateString('he-IL', { 
 const pct = x => `${Math.abs(x) < 0.01 ? (Math.abs(x) * 100).toFixed(1) : Math.round(Math.abs(x) * 100)}%`;
 // A price change that is clear at a glance: a red arrow up, a green arrow down.
 const SAME = 0.005;
-function Change({ v, big }) {
+export function Change({ v, big }) {
   const dir = v >= SAME ? 'up' : v <= -SAME ? 'down' : 'same';
   if (dir === 'same') return big ? <span className="chg same big">ללא שינוי</span> : <span className="chg same">=</span>;
   return <span className={`chg ${dir}${big ? ' big' : ''}`} aria-label={`${dir === 'up' ? 'התייקר' : 'הוזל'} ב-${pct(v)}`}><i aria-hidden="true">{dir === 'up' ? '▲' : '▼'}</i>{big && (dir === 'up' ? 'התייקר ' : 'הוזל ')}{pct(v)}</span>;
@@ -33,10 +33,12 @@ const FAR = 1.6;  // the same item at such a different price, before the discoun
 // The same item across the invoices: the same catalogue number, exactly (the invoices are of one supplier).
 // An item whose prices can't be trusted (`check` says why) is shown apart and never counted, until the owner confirms it.
 const codeOf = r => { const k = store.skuKey(r.sku); return k.length >= 3 ? k : ''; };
+// with byName, a line that has no catalogue number is known by its exact name
+export const keyOf = (r, byName) => codeOf(r) || (byName && flat(r.desc).trim().length > 2 ? `~${flat(r.desc).trim()}` : '');
 // the same document saved twice would be compared with itself
 // for searching by name: ממ"ט = ממט, 3X2.5 = 3x2.5, NYY-325 = nyy325
 const flat = s => String(s || '').toLowerCase().replace(/[×*]/g, 'x').replace(/["'״׳”“’`\-]/g, '');
-const wordsIn = q => flat(q).split(/\s+/).filter(Boolean);
+export const wordsIn = q => flat(q).split(/\s+/).filter(Boolean);
 export function copiesOf(invoices, data) {
   const seen = new Set(), out = new Set();
   for (const x of invoices) { const d = data[x.id]; if (!d?.rows?.length) continue; const k = x.date + JSON.stringify(d.rows.map(r => [r.sku, r.qty, r.total])); if (seen.has(k)) out.add(x.id); else seen.add(k); }
@@ -45,7 +47,7 @@ export function copiesOf(invoices, data) {
 // The line's discount in every month, and whether it changed from one month to another (half a point or more).
 const DISC_STEP = 0.5;
 const discOf = rows => { const d = rows.map(offOf); if (d.every(x => x === d[0])) return d[0]; const l = rows.reduce((t, r) => t + Math.max(r.unit, netOf(r)) * r.qty, 0), n = rows.reduce((t, r) => t + netOf(r) * r.qty, 0); return l > 0 ? Math.round((1 - n / l) * 1000) / 10 : 0; };
-const unsure = o => o.rows.some(r => !r.sure && !r.ok);
+export const unsure = o => o.rows.some(r => !r.sure && !r.ok);
 export function discounts(offers) {
   const by = new Map();
   for (const o of offers) if (!unsure(o)) { const m = monthOf(o.inv.date), g = by.get(m) || { rows: [], qty: 0, net: 0, list: 0 }; g.rows.push(...o.rows); g.qty += o.qty; g.net += o.price * o.qty; g.list += o.list * o.qty; by.set(m, g); }
@@ -81,13 +83,13 @@ function DiscWarn({ d }) {
 // prices. Items with one purchase, or with an unconfirmed price, come last.
 const rank = i => (i.offers.length < 2 || i.check ? -1 : Math.round(Math.abs(i.change) * 1000));
 const byChange = (a, b) => rank(b) - rank(a) || (rank(a) < 0 ? 0 : b.max / b.min - a.max / a.min) || b.offers.length - a.offers.length || a.desc.localeCompare(b.desc, 'he');
-export function matchItems(invoices, data) {
+export function matchItems(invoices, data, byName) {
   const groups = new Map(), copies = copiesOf(invoices, data);
   for (const inv of invoices) {
     const d = data[inv.id];
     if (copies.has(inv.id)) continue;
     (d?.rows || []).forEach((r, n) => {
-      const net = exVat(netOf(r), d.basis), k = codeOf(r);
+      const net = exVat(netOf(r), d.basis), k = keyOf(r, byName);
       if (!(net > 0) || !k) return;
       const g = groups.get(k) || { key: k, sku: r.sku, desc: '', names: new Set(), by: new Map() };
       g.names.add(r.desc);
@@ -120,19 +122,9 @@ export function CompareScreen({ profile }) {
   </>;
 }
 
-function InvoiceCompare({ profile, invoices, rules, onAdd, onAmount }) {
-  const list = useMemo(() => [...invoices].sort((a, b) => b.date.localeCompare(a.date)), [invoices]);
-  const names = useMemo(() => folderNamesOf(list, rules), [list, rules]);
-  const nameOf = useMemo(() => x => names[x.id] || x.supplier || x.fileName || 'לא ידוע', [names]);
-  const [ids, setIds] = useState(() => saved('mor-cmp-ids') || []);
-  const chosen = ids.map(id => list.find(x => x.id === id)).filter(Boolean);
-  const [data, setData] = useState({});   // invoice id → { rows, basis } | { busy } | { err }
-  const [picking, setPicking] = useState(() => !(saved('mor-cmp-ids') || []).length);
-  const [item, setItem] = useState(null);   // the item whose history is open
-  const [view, setView] = useState(null), [show, setShow] = useState('both'), [q, setQ] = useState('');
-  const [mA, setMA] = useState(''), [mB, setMB] = useState('');
-  useEffect(() => { localStorage.setItem('mor-cmp-ids', JSON.stringify(ids)); }, [ids]);
-
+// The items of each invoice, read from its PDF once and remembered on the device. data: invoice id → { rows, basis } | { busy } | { err }
+export function useItems() {
+  const [data, setData] = useState({});
   const put = (id, d) => setData(m => ({ ...m, [id]: d }));
   const keep = (id, rows, basis) => { put(id, { rows, basis }); try { localStorage.setItem(`mor-cmp2-${id}`, JSON.stringify({ rows, basis })); } catch { /* the device's storage is full: kept until the app closes */ } };
   const going = useRef({});
@@ -150,6 +142,33 @@ function InvoiceCompare({ profile, invoices, rules, onAdd, onAmount }) {
       keep(inv.id, rows, basis);
     } catch (e) { put(inv.id, { err: e.message || 'הקריאה נכשלה' }); }
   };
+  return { data, keep, read };
+}
+
+// Reads the given invoices one after the other; returns how many are left.
+export function useReadAll(list, data, read) {
+  const known = useRef(data); known.current = data;
+  useEffect(() => {
+    let off = false;
+    (async () => { for (const x of list) { if (off) return; if (!known.current[x.id]) await read(x); } })();
+    return () => { off = true; };
+  }, [list]); // eslint-disable-line
+  return list.filter(x => !data[x.id] || data[x.id].busy).length;
+}
+
+function InvoiceCompare({ profile, invoices, rules, onAdd, onAmount }) {
+  const list = useMemo(() => [...invoices].sort((a, b) => b.date.localeCompare(a.date)), [invoices]);
+  const names = useMemo(() => folderNamesOf(list, rules), [list, rules]);
+  const nameOf = useMemo(() => x => names[x.id] || x.supplier || x.fileName || 'לא ידוע', [names]);
+  const [ids, setIds] = useState(() => saved('mor-cmp-ids') || []);
+  const chosen = ids.map(id => list.find(x => x.id === id)).filter(Boolean);
+  const { data, keep, read } = useItems();
+  const [picking, setPicking] = useState(() => !(saved('mor-cmp-ids') || []).length);
+  const [item, setItem] = useState(null);   // the item whose history is open
+  const [view, setView] = useState(null), [show, setShow] = useState('both'), [q, setQ] = useState('');
+  const [mA, setMA] = useState(''), [mB, setMB] = useState('');
+  useEffect(() => { localStorage.setItem('mor-cmp-ids', JSON.stringify(ids)); }, [ids]);
+
   // read every chosen invoice that wasn't read yet, one after the other
   const todo = chosen.filter(x => !data[x.id]), reading = chosen.some(x => data[x.id]?.busy);
   useEffect(() => { if (todo.length && !reading) read(todo[0]); }, [todo.length, reading]); // eslint-disable-line
@@ -159,13 +178,7 @@ function InvoiceCompare({ profile, invoices, rules, onAdd, onAmount }) {
   const swap = (inv, n) => { const d = data[inv.id]; keep(inv.id, d.rows.map((r, j) => (j === n ? { ...r, qty: r.unit, unit: r.qty, ok: true, at: r.at && { ...r.at, q: r.at.u, u: r.at.q } } : r)), d.basis); };
   // every materials invoice is read in the background, so discounts are watched and items are found without choosing invoices
   const watched = useMemo(() => list.filter(x => ids.includes(x.id) || (invKindOf(x) === 'expense' && invTopicOf(x) === 'materials')), [list, ids]);
-  const known = useRef(data); known.current = data;
-  useEffect(() => {
-    let off = false;
-    (async () => { for (const x of watched) { if (off) return; if (!known.current[x.id]) await read(x); } })();
-    return () => { off = true; };
-  }, [watched]); // eslint-disable-line
-  const unread = watched.filter(x => !data[x.id] || data[x.id].busy).length;
+  const unread = useReadAll(watched, data, read);
   const everything = useMemo(() => {  // each supplier's catalogue numbers are its own
     const by = new Map(); watched.forEach(x => by.set(nameOf(x), [...(by.get(nameOf(x)) || []), x]));
     return [...by].flatMap(([name, xs]) => matchItems(xs, data).map(i => ({ ...i, name })));
@@ -240,13 +253,13 @@ function InvoiceCompare({ profile, invoices, rules, onAdd, onAmount }) {
             })}</div>
             {cmp && Math.abs(i.change) >= SAME && i.from !== i.to && <p className="cmp-change">מ{heMonth(i.from)} ל{heMonth(i.to)}</p>}
             {i.extra > MIN_DIFF && <p className="cmp-save">הפרש של {money(r2(i.max - i.min))} ליחידה · שילמת {money(r2(i.extra))} יותר מול המחיר הזול</p>}
-            {i.check && <button className="small" onClick={() => confirm(i)}>בדקתי, המחירים נכונים</button>}
+            {i.check && <button className="small" onClick={() => { confirm(i); if (doubt.length === 1) setShow('both'); }}>בדקתי, המחירים נכונים</button>}
           </li>; })}</ol>
         <p className="muted small">הפריטים מסודרים מההפרש הגדול באחוזים לקטן, בעלייה או בירידה. ההשוואה היא לפי המחיר ליחידה אחרי הנחה, לפני מע"מ. החץ בכל שורה הוא מול הקנייה הקודמת. לחיצה על שורה פותחת את החשבונית ומסמנת בה את הפריט.</p>
       </>}
       </div>
       <History item={item} hidden={!!view} list={list} nameOf={nameOf} data={data} read={read} open={inv => setView({ inv, key: item.key })} close={() => setItem(null)} />
-      <Preview inv={view?.inv} name={view && nameOf(view.inv)} focus={view?.key ? (data[view.inv.id]?.rows || []).map((r, n) => ({ ...r, n })).filter(r => codeOf(r) === view.key) : null} basis={view && data[view.inv.id]?.basis}
+      <Preview inv={view?.inv} name={view && nameOf(view.inv)} focus={view?.key ? (data[view.inv.id]?.rows || []).map((r, n) => ({ ...r, n })).filter(r => keyOf(r, true) === view.key) : null} basis={view && data[view.inv.id]?.basis}
         swap={n => swap(view.inv, n)} on={view && ids.includes(view.inv.id)} toggle={() => { toggle(view.inv); setView(null); }} close={() => setView(null)} />
     </section>
   );
@@ -336,7 +349,7 @@ function FindItem({ q, items, left, open }) {
 
 // One item over time: every month it was bought in, with its price, from all of the supplier's invoices in the system
 // (not only the chosen ones; the others are read here, once, and remembered).
-function History({ item, hidden, list, nameOf, data, read, open, close }) {
+export function History({ item, hidden, list, nameOf, data, read, open, close }) {
   const names = new Set((item?.offers || []).map(o => nameOf(o.inv)));
   const from = item ? list.filter(x => item.offers.some(o => o.inv.id === x.id) || (names.has(nameOf(x)) && invKindOf(x) === 'expense')) : [];
   const left = from.filter(x => !data[x.id] || data[x.id].busy).length, failed = from.filter(x => data[x.id]?.err).length;
@@ -346,7 +359,7 @@ function History({ item, hidden, list, nameOf, data, read, open, close }) {
     (async () => { for (const x of from) { if (off) return; if (!data[x.id]) await read(x); } })();
     return () => { off = true; };
   }, [item?.key]); // eslint-disable-line
-  const all = item ? matchItems(from, data).find(i => i.key === item.key) || item : null;
+  const all = item ? matchItems(from, data, item.key[0] === '~').find(i => i.key === item.key) || item : null;
   const bad = unsure, toast = useToast(), [busy, setBusy] = useState(false);
   const months = all ? [...new Set(all.offers.map(o => monthOf(o.inv.date)))].sort().map(m => {
     const offers = all.offers.filter(o => monthOf(o.inv.date) === m), good = offers.filter(o => !bad(o)), qty = good.reduce((t, o) => t + o.qty, 0);
@@ -369,7 +382,7 @@ function History({ item, hidden, list, nameOf, data, read, open, close }) {
     <Sheet open={!!item && !hidden} onClose={hidden ? () => {} : close} label="הפריט לפי חודשים">
       {all && <>
         <h3>{all.desc || 'פריט'}</h3>
-        <p className="muted small" style={{ margin: '2px 0 0' }}>מק"ט <span dir="ltr">{all.sku}</span> · {[...names].join(', ')}</p>
+        <p className="muted small" style={{ margin: '2px 0 0' }}>{all.sku ? <>מק"ט <span dir="ltr">{all.sku}</span></> : 'בלי מק"ט'} · {[...names].join(', ')}</p>
         {left > 0 && <p className="cmp-wait" role="status">מחפש את הפריט בשאר החשבוניות… נשארו {left}</p>}
         {all.check && <p className="cmp-doubt">{all.check}. כדאי לבדוק בחשבונית לפני שמסתמכים על השינוי.</p>}
         <div className="hist-sum">
@@ -439,7 +452,7 @@ function Chosen({ inv, name, d, keep, reread, view, remove, copy }) {
 
 // An invoice's pages. With `focus` (the rows of one item): the item's numbers in words, the row itself enlarged, and the
 // row marked on the page, so it is clear what is being compared.
-function Preview({ inv, name, focus, basis, swap, on, toggle, close }) {
+export function Preview({ inv, name, focus, basis, swap, on, toggle, close }) {
   const toast = useToast();
   const [v, setV] = useState({});
   const rows = focus || [], at = rows.filter(r => r.at), pagesKey = at.map(r => r.at.p).join();
@@ -485,7 +498,7 @@ function Preview({ inv, name, focus, basis, swap, on, toggle, close }) {
           {v.total > (v.pages?.length || 0) && v.pages?.length > 0 && <a className="btn small" href={v.url} target="_blank" rel="noopener">כל {v.total} העמודים</a>}
         </div>
         <div className="row-gap">
-          <button className={on ? '' : 'pri'} onClick={toggle}>{on ? 'הסרה מההשוואה' : 'הוספה להשוואה'}</button>
+          {toggle && <button className={on ? '' : 'pri'} onClick={toggle}>{on ? 'הסרה מההשוואה' : 'הוספה להשוואה'}</button>}
           <button className="ghost" onClick={close}>סגירה</button>
         </div>
       </>}

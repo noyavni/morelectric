@@ -11,6 +11,7 @@ import Quote from './screens/Quote.jsx';
 import Transfer from './screens/Transfer.jsx';
 import Invoices from './screens/Invoices.jsx';
 import { CompareScreen } from './screens/InvoiceCompare.jsx';
+import PriceList from './screens/PriceList.jsx';
 import * as lock from './lock.js';
 import { LogoMark } from './components.jsx';
 
@@ -65,9 +66,9 @@ function Owner({ page }) {
 
   const pending = jobs.filter(j => j.status === 'pending').length;
   const props = { profile, jobs, clients, reload, setProfile };
-  const screens = { calendar: Calendar, requests: Requests, invoices: Invoices, compare: CompareScreen, clients: Clients, settings: Settings };
+  const screens = { calendar: Calendar, requests: Requests, invoices: Invoices, compare: CompareScreen, prices: PriceList, clients: Clients, settings: Settings };
   const Screen = screens[page] || Calendar;
-  const tabs = [['calendar', 'יומן', 'cal'], ['requests', 'בקשות', 'inbox'], ['invoices', 'חשבוניות', 'doc'], ['compare', 'השוואה', 'scale'], ['clients', 'לקוחות', 'people'], ['settings', 'הגדרות', 'gear']];
+  const tabs = [['calendar', 'יומן', 'cal'], ['requests', 'בקשות', 'inbox'], ['invoices', 'חשבוניות', 'doc'], ['compare', 'השוואה', 'scale'], ['prices', 'מחירון', 'tag'], ['clients', 'לקוחות', 'people'], ['settings', 'הגדרות', 'gear']];
   return (
     <div className="app">
       {store.mode === 'local' && <div className="demo">מצב הדגמה: הנתונים נשמרים רק בדפדפן הזה</div>}

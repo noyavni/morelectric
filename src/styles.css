@@ -27,7 +27,7 @@ label{display:block;font-weight:600;margin:14px 0 4px}
 .top p{margin:2px 0 0;opacity:.88;font-size:15px}
 .top .icon-btn{background:rgba(255,255,255,.14);border:0;color:#fff;min-width:44px;padding:0 12px}
 main{width:100%;max-width:1100px;margin:0 auto;padding:20px max(16px,4vw) 32px;flex:1}
-.nav{position:fixed;inset:auto 0 0 0;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding-bottom:env(safe-area-inset-bottom);z-index:5}
+.nav{position:fixed;inset:auto 0 0 0;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding-bottom:env(safe-area-inset-bottom);z-index:5}
 .nav a{display:grid;justify-items:center;gap:2px;padding:8px 0 10px;color:var(--mute);text-decoration:none;font-size:13px;font-weight:600;position:relative;min-height:56px}
 .nav a.on{color:var(--copper)}
 .nav svg{width:24px;height:24px}
@@ -501,3 +501,5 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .disc-claim{width:100%;margin:4px 0 8px}
 .claim-list{list-style:none;margin:0;padding:0;max-height:45vh;overflow:auto}.claim-list li+li{border-top:1px solid var(--line)}.claim-list label{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;min-height:52px;padding:6px 0;margin:0}.claim-list input{width:22px;height:22px;margin:0}.claim-list label>span{display:grid;overflow-wrap:anywhere}.claim-list label>b{font-variant-numeric:tabular-nums}
 .claim-sum{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px;padding:10px 0;border-top:2px solid var(--ink);margin-top:4px}
+@media(max-width:374px){.nav a{font-size:10.5px}.nav a.on::before{width:40px}}
+.price-top{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:end;margin-bottom:10px}.price-top label{flex:1 1 180px;margin:0}.price-top .chips{margin:0}.price-out{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}

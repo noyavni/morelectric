@@ -341,7 +341,7 @@ const docText = x => `${x.subject || ''} ${x.fileName || ''}`;
 const docNo = x => docText(x).match(/(?<![A-Z0-9])[A-Z]{2}\d{8,}(?!\d)/)?.[0] || '';
 const isReceipt = x => /קבלה|receipt/i.test(docText(x)) && !/חשבונית|חש\.|invoice/i.test(docText(x));
 // A credit note is taken off what is owed.
-const isCredit = x => /זיכוי|credit note/i.test(`${x.subject || ''} ${x.fileName || ''}`);
+export const isCredit = x => /זיכוי|credit note/i.test(`${x.subject || ''} ${x.fileName || ''}`);
 const owedOf = x => (isCredit(x) ? -Math.abs(x.amount || 0) : x.amount || 0);
 const owed = xs => xs.reduce((t, x) => t + owedOf(x), 0);
 function StoreBalance({ store: { name, all, items }, pay, show, choose, owner }) {
