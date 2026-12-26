@@ -66,3 +66,27 @@ export function ItemPhoto({ item }) {
     <a className="linklike" href={`https://www.google.com/search?udm=2&q=${encodeURIComponent(`${bare(item.sku)} ${item.desc}`.trim())}`} target="_blank" rel="noopener noreferrer">חיפוש תמונה ברשת</a>
     {mine && <button className="linklike" disabled={busy} onClick={drop}>הסרת התמונה</button>}</div></div>;
 }
+
+// A file with many pictures at once ({ morPictures: 1, pictures: { maker's number: JPEG in base64 } }). It fills only items
+// that have no photo yet, so it never replaces the owner's own.
+export function PhotoPack({ items }) {
+  const toast = useToast(), mine = useItemPhotos(), [left, setLeft] = useState(0);
+  const put = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    let done = 0;
+    try {
+      let pack; try { pack = JSON.parse(await f.text()); } catch { /* not such a file */ }
+      if (pack?.morPictures !== 1 || !pack.pictures) throw new Error('זה לא קובץ תמונות למחירון');
+      const todo = items.filter(i => i.sku && !mine[i.key] && Object.hasOwn(pack.pictures, bare(i.sku)));
+      if (!todo.length) { toast('אין בקובץ תמונות לפריטים שחסרה להם תמונה'); return; }
+      for (const i of todo) {
+        setLeft(todo.length - done);
+        const blob = new Blob([Uint8Array.from(atob(pack.pictures[bare(i.sku)]), c => c.charCodeAt(0))], { type: 'image/jpeg' });
+        const url = await store.saveItemPhoto(i.key, blob); cache.map = { ...cache.map, [i.key]: url }; done++;
+      }
+      toast(done === 1 ? 'נוספה תמונה אחת' : `נוספו ${done} תמונות`);
+    } catch (err) { toast(`${done ? `נוספו ${done} תמונות, ואז: ` : ''}${err.message || 'הטעינה נכשלה'}`); }
+    setLeft(0); tell();
+  };
+  return <label className="btn pack-btn">{left ? `שומר תמונות… נשארו ${left}` : 'טעינת קובץ תמונות'}<input type="file" accept=".json,application/json" disabled={!!left} onChange={put} /></label>;
+}
