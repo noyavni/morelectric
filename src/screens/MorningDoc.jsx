@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as store from '../store.js';
 import { useToast, Sheet } from '../components.jsx';
-import { dayLabel, hh, quoteText, money, uid, phoneKey, cityOf, catName, categoryOf, today } from '../util.js';
+import { dayLabel, hh, quoteText, money, uid, phoneKey, cityOf, catName, categoryOf, today, isPast } from '../util.js';
 
 export const quoteUrl = token => `${location.origin}${location.pathname}#/quote/${encodeURIComponent(token)}`;
 
@@ -46,17 +46,17 @@ function remarksFor(type, job, priceNote) {
     'ההצעה בתוקף ל-14 יום. המועד נקבע סופית לאחר אישור.'].filter(Boolean).join('\n');
   return [`עבודה מתאריך ${when}`, job.address && `כתובת: ${job.address}`, priceNote && String(priceNote).trim(), 'תודה רבה!'].filter(Boolean).join('\n');
 }
-function draftFrom({ job, who = {}, price, priceNote, type = 10 }) {
+function draftFrom({ job, who = {}, price, priceNote, type = 10, rows, payType }) {
   const what = job.title || job.note || catName(categoryOf(job));
   const amount = num(price) || num(job.price);
   return {
     type,
     client: { name: who.name || job.clientName || '', phone: job.phone || '', email: who.email || '', address: job.address || '', city: who.city || cityOf(job.address) },
     description: `${catName(categoryOf(job))}: ${what}`.slice(0, 120),
-    rows: [{ description: what, quantity: 1, price: amount || '' }],
+    rows: rows || [{ description: what, quantity: 1, price: amount || '' }],
     vatIncluded: true,
     remarks: remarksFor(type, job, priceNote), remarksEdited: false,
-    pay: { type: 4, date: today(), price: amount || '', chequeNum: '' },
+    pay: { type: payType || 4, date: today(), price: amount || '', chequeNum: '' },
     link: type === 10 ? [] : docsOf(job).filter(x => x.type === 10 || x.type === 305 || x.type === 320).slice(-1).map(x => x.id),
   };
 }
@@ -72,9 +72,12 @@ export default function MorningDoc({ req, profile, reload, onClose, onMessage })
   const [err, setErr] = useState('');
   useEffect(() => {
     if (!req) return;
-    setD(draftFrom(req)); setStep('edit'); setPdf(null); setOk(false); setErr(''); setBusy(false); setSt(null);
+    setD({ ...draftFrom(req), req }); setStep('edit'); setPdf(null); setOk(false); setErr(''); setBusy(false); setSt(null);
     store.morning('status').then(setSt).catch(e => setSt({ connected: false, error: e.message }));
   }, [req]);
+  // a finished job comes with everything filled in: go straight to Morning's preview
+  const auto = useRef(null);
+  useEffect(() => { if (req?.auto && d?.req === req && st?.connected && auto.current !== req) { auto.current = req; preview(); } }, [req, d, st]); // eslint-disable-line
   if (!req || !d) return <Sheet open={false} onClose={onClose} />;
   const job = req.job, who = req.who || {};
   const earlier = docsOf(job);
@@ -105,7 +108,7 @@ export default function MorningDoc({ req, profile, reload, onClose, onMessage })
     payment: hasPayment(d.type) ? [{ type: d.pay.type, date: d.pay.date, price: paid, chequeNum: d.pay.chequeNum }] : [],
     linkedDocumentIds: d.type === 10 ? [] : d.link,
   });
-  const preview = async () => {
+  async function preview() {
     const e = check(); if (e) { setErr(e); return; }
     setErr(''); setBusy(true);
     try { const r = await store.morning('preview', { doc: payload() }); setPdf(r.file || null); setStep('preview'); setOk(false); }
@@ -121,7 +124,9 @@ export default function MorningDoc({ req, profile, reload, onClose, onMessage })
       if (d.type === 10) Object.assign(morning, { id: m.id, number: m.number, url: m.url || '' });
       const changes = d.type === 10
         ? { price: total, priceNote: d.rows.length > 1 ? d.rows.map(r => r.description).join(', ') : '', quoteStatus: 'sent', quoteToken: job.quoteToken || uid() }
-        : {};
+        : !isPast(job.day, job.start) ? {}  // an advance, before the job: the job itself is still open
+        : [300, 305, 320].includes(d.type) ? { billedAt: new Date().toISOString(), finishedAt: job.finishedAt || new Date().toISOString(), finalPrice: gross, ...(d.type === 320 ? { paidAt: d.pay.date } : {}) }
+        : d.type === 400 ? { paidAt: d.pay.date } : {};
       const saved = await store.saveJob({ ...job, ...changes, morning });
       if (d.client.email && d.client.email !== who.email) {
         const key = phoneKey(d.client.phone || job.phone);

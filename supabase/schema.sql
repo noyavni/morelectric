@@ -44,6 +44,9 @@ alter table jobs add column if not exists quote_token uuid not null default gen_
 alter table jobs add column if not exists attachments jsonb not null default '[]';
 alter table jobs add column if not exists category text check (category in ('fault','install','meeting'));
 alter table jobs add column if not exists morning jsonb;
+-- "סיימתי": when the job was finished, its final price (VAT included) and added materials [{name, qty, price}], when it was billed and paid
+alter table jobs add column if not exists finished_at timestamptz, add column if not exists final_price numeric(10,2),
+  add column if not exists extras jsonb not null default '[]', add column if not exists billed_at timestamptz, add column if not exists paid_at date;
 
 -- What the professional keeps about a client, keyed by phone digits: edited details, returning, favorite.
 create table if not exists clients (

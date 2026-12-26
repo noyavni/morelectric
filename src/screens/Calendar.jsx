@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import * as store from '../store.js';
 import { Sheet, MessageSheet, useToast, Logo, copy, Attachments } from '../components.jsx';
 import MorningDoc, { MorningDocs } from './MorningDoc.jsx';
+import { FinishPanel, FinishSheet, FINISH_LABEL, Unbilled, canFinish, docFor, finishState } from './FinishJob.jsx';
 import { Colleagues } from './Settings.jsx';
 import { DAY_NAMES, addDays, today, parseDay, dayLabel, hh, durText, hoursFor, holding, isPast, overlaps, room, freeHours, confirmText, reminderText, waLink, colleagueText, transferClientText, transferUrl, transferState, transferLabel, TRANSFER_STATES, uid, money, phoneKey, catIcon, categoryOf } from '../util.js';
 
@@ -13,6 +14,7 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
   const [open, setOpen] = useState(null);    // job being viewed
   const [msg, setMsg] = useState(null);
   const [md, setMd] = useState(null); // job getting a Morning document (invoice, receipt…)
+  const [fin, setFin] = useState(null); // job being closed with "סיימתי"
   const [blockDay, setBlockDay] = useState(false);
   const [transfer, setTransfer] = useState(null); // job being handed to a colleague
   const toast = useToast();
@@ -40,6 +42,7 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
     try { await store.deleteJobs(dayBlocks.map(j => j.id)); reload(); toast('החסימה הוסרה. השעות פנויות שוב ללקוחות.'); }
     catch (e) { toast(e.message || 'הפעולה נכשלה'); }
   };
+  const bill = (j, payType) => setMd(docFor(j, clients.find(c => c.key === phoneKey(j.phone)) || {}, payType));
   const tomorrow = addDays(today(), 1);
   const remind = jobs.filter(j => j.day === tomorrow && j.status === 'approved' && j.kind !== 'block' && j.phone).sort((a, b) => a.start - b.start);
 
@@ -81,6 +84,7 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
         </div>
       </header>
       <main>
+        <Unbilled jobs={jobs} onBill={j => bill(j)} onFinish={setFin} onOpen={setOpen} reload={reload} />
         <TransferAnswers jobs={jobs} profile={profile} reload={reload} onMessage={setMsg} onTransfer={setTransfer} />
         <div className="cols">
           <section aria-label="סדר היום">
@@ -103,7 +107,8 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
                 ) : (
                   <div className="slot">
                     <JobCard job={r.job} fav={favs.has(phoneKey(r.job.phone))} onOpen={() => r.job.status === 'pending' ? (location.hash = '#/requests') : setOpen(r.job)} />
-                    <button className="quick" onClick={() => setTransfer(r.job)} aria-label={`העברת העבודה ב-${hh(r.job.start)} לקולגה`}>העברה</button>
+                    {canFinish(r.job) ? <button className="quick finish" onClick={() => setFin(r.job)} aria-label={`סיימתי את העבודה ב-${hh(r.job.start)}`}>✓<br />סיימתי</button>
+                      : !r.job.finishedAt && <button className="quick" onClick={() => setTransfer(r.job)} aria-label={`העברת העבודה ב-${hh(r.job.start)} לקולגה`}>העברה</button>}
                   </div>
                 )}
               </div>
@@ -132,8 +137,9 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
         </div>
       </main>
       <AddSheet hour={add} day={sel} profile={profile} jobs={jobs} onClose={() => setAdd(null)} reload={reload} />
-      <JobSheet job={open} profile={profile} jobs={jobs} onClose={() => setOpen(null)} reload={reload} onMessage={setMsg} onTransfer={j => { setOpen(null); setTransfer(j); }}
+      <JobSheet job={open} profile={profile} jobs={jobs} onClose={() => setOpen(null)} reload={reload} onMessage={setMsg} onFinish={j => { setOpen(null); setFin(j); }} onBill={j => { setOpen(null); bill(j); }} onTransfer={j => { setOpen(null); setTransfer(j); }}
         onMorning={j => { setOpen(null); setMd({ job: j, who: clients.find(c => c.key === phoneKey(j.phone)) || {}, price: j.price, priceNote: j.priceNote, type: 320 }); }} />
+      <FinishSheet job={fin} profile={profile} jobs={jobs} onClose={() => setFin(null)} reload={reload} onBill={bill} />
       <MorningDoc req={md} profile={profile} reload={reload} onClose={() => setMd(null)} onMessage={setMsg} />
       <TransferSheet job={transfer} profile={profile} setProfile={setProfile} onClose={() => setTransfer(null)} reload={reload} />
       <MessageSheet msg={msg} onClose={() => setMsg(null)} />
@@ -143,8 +149,8 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
 }
 
 export function JobCard({ job, onOpen, fav }) {
-  const cls = job.kind === 'block' ? 'block' : job.status === 'pending' ? 'pending' : '';
-  const tag = job.kind === 'block' ? 'חסום' : job.status === 'pending' ? 'ממתין לאישור' : 'מאושר';
+  const cls = job.kind === 'block' ? 'block' : job.status === 'pending' ? 'pending' : job.finishedAt ? `fin-${finishState(job)}` : '';
+  const tag = job.kind === 'block' ? 'חסום' : job.status === 'pending' ? 'ממתין לאישור' : job.finishedAt ? FINISH_LABEL[finishState(job)] : 'מאושר';
   return (
     <button className={`job ${cls}`} onClick={onOpen}>
       <h3>{fav && <span aria-label="לקוח מועדף">⭐ </span>}{job.kind !== 'block' && <span aria-hidden="true">{catIcon(categoryOf(job))} </span>}{job.title || job.note || (job.kind === 'block' ? 'זמן חסום' : 'פנייה מלקוח')}<span className="tag">{tag}</span></h3>
@@ -200,7 +206,7 @@ function AddSheet({ hour, day, profile, jobs, onClose, reload }) {
   );
 }
 
-function JobSheet({ job, profile, jobs, onClose, reload, onMessage, onTransfer, onMorning }) {
+function JobSheet({ job, profile, jobs, onClose, reload, onMessage, onTransfer, onMorning, onFinish, onBill }) {
   const toast = useToast();
   if (!job) return <Sheet open={false} onClose={onClose} />;
   const remove = async () => {
@@ -218,11 +224,14 @@ function JobSheet({ job, profile, jobs, onClose, reload, onMessage, onTransfer, 
       {job.note && <div className="msg">״{job.note}״</div>}
       <Attachments list={job.attachments} />
       <MorningDocs job={job} />
+      <FinishPanel job={job} reload={reload} onClose={onClose} />
       <TransferPanel job={job} profile={profile} reload={reload} onMessage={m => { onClose(); onMessage(m); }} onTransfer={onTransfer} />
+      {!isBlock && job.status === 'approved' && !job.finishedAt && <button className="pri fin-next" onClick={() => onFinish(job)}>✓ סיימתי</button>}
+      {finishState(job) === 'open' && <button className="pri fin-next" onClick={() => onBill(job)}>הפקת חשבונית</button>}
       <div className="row-gap">
-        {job.phone && <button className="pri" onClick={() => { onClose(); onMessage({ title: `הודעה ל${job.clientName || 'לקוח'}`, text: job.day === addDays(today(), 1) ? reminderText(profile, job) : confirmText(profile, job), phone: job.phone }); }}>הודעה ללקוח</button>}
+        {job.phone && <button className={job.finishedAt || isPast(job.day, job.start) ? '' : 'pri'} onClick={() => { onClose(); onMessage({ title: `הודעה ל${job.clientName || 'לקוח'}`, text: job.day === addDays(today(), 1) ? reminderText(profile, job) : confirmText(profile, job), phone: job.phone }); }}>הודעה ללקוח</button>}
         {!isBlock && <button className="morning-btn" onClick={() => onMorning(job)}>🧾 חשבונית / קבלה</button>}
-        {!isBlock && !['sent', 'seen'].includes(transferState(job)) && <button onClick={() => onTransfer(job)}>העברה לקולגה</button>}
+        {!isBlock && !job.finishedAt && !['sent', 'seen'].includes(transferState(job)) && <button onClick={() => onTransfer(job)}>העברה לקולגה</button>}
         {job.address && <a className="btn" href={`https://waze.com/ul?q=${encodeURIComponent(job.address)}`} target="_blank" rel="noopener">ניווט</a>}
         <button className="danger" onClick={remove}>{isBlock ? 'הסרת החסימה' : 'ביטול העבודה'}</button>
         <button className="ghost" onClick={onClose}>סגירה</button>

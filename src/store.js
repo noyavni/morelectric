@@ -21,6 +21,7 @@ const fromRow = r => ({
   transferTo: r.transferred_to || null,
   price: r.price != null ? +r.price : null, priceNote: r.price_note || '', quoteStatus: r.quote_status || null, quoteToken: r.quote_token || null,
   attachments: r.attachments || [], category: r.category || null, morning: r.morning || null,
+  finishedAt: r.finished_at || null, finalPrice: r.final_price != null ? +r.final_price : null, extras: r.extras || [], billedAt: r.billed_at || null, paidAt: r.paid_at || null,
 });
 const toRow = j => ({
   id: j.id, day: j.day, start_time: toTime(j.start), end_time: toTime(j.start + j.duration), kind: j.kind, status: j.status, all_day: !!j.allDay,
@@ -28,6 +29,7 @@ const toRow = j => ({
   transferred_to: j.transferTo || null,
   price: j.price ?? null, price_note: j.priceNote || null, quote_status: j.quoteStatus || null,
   attachments: j.attachments || [], category: j.category || null, morning: j.morning || null,
+  finished_at: j.finishedAt || null, final_price: j.finalPrice ?? null, extras: j.extras || [], billed_at: j.billedAt || null, paid_at: j.paidAt || null,
 });
 
 // ---------- local demo backend ----------
@@ -60,6 +62,14 @@ function addSamples(data, n) {
   }
   return data;
 }
+function finishSamples(data) {
+  const t = today(), base = { kind: 'job', status: 'approved', note: '', attachments: [], duration: 1 };
+  data.jobs.push(
+    { ...base, id: 'fin1', day: addDays(t, -1), start: 9, title: 'החלפת שקעים בסלון', clientName: 'מיכל גולן', phone: '052-5550163', address: 'הגפן 4, רחובות', category: 'install', price: 450, quoteStatus: 'accepted' },
+    { ...base, id: 'fin2', day: addDays(t, -3), start: 11, title: 'תיקון קצר בלוח', clientName: 'אבי שפירא', phone: '054-5550119', address: 'סירקין 21, נס ציונה', category: 'fault', price: 600, quoteStatus: 'accepted',
+      finishedAt: `${addDays(t, -3)}T12:10:00.000Z`, finalPrice: 680, extras: [{ name: 'ממסר פחת', qty: 1, price: 80 }] });
+  data.morning = data.morning?.connected ? data.morning : { connected: true, sandbox: false }; data.finish1 = true;
+}
 function loadLocal() {
   try {
     const v = JSON.parse(localStorage.getItem(LS));
@@ -78,6 +88,8 @@ function loadLocal() {
         v.jobs = v.jobs.map(j => j.kind !== 'block' && !j.category ? { ...j, category: guessCategory(`${j.title || ''} ${j.note || ''}`) } : j);
         v.cats = true; localStorage.setItem(LS, JSON.stringify(v));
       }
+      // One-time: jobs to try "סיימתי" with, and Morning's demo connection
+      if (!v.finish1) { finishSamples(v); localStorage.setItem(LS, JSON.stringify(v)); }
       return v;
     }
   } catch { /* fall through */ }
@@ -97,6 +109,7 @@ function loadLocal() {
     reapprove1: true, sample10: true, samplePics: true, cats: true,
   }, 10);
   seed.jobs = seed.jobs.map(j => j.kind !== 'block' && !j.category ? { ...j, category: guessCategory(`${j.title || ''} ${j.note || ''}`) } : j);
+  finishSamples(seed);
   return seed;
 }
 let local = mode === 'local' ? loadLocal() : null;
@@ -154,7 +167,7 @@ export async function saveProfile(p) {
 // ---------- owner: jobs ----------
 export async function listJobs() {
   if (!sb) return local.jobs.slice();
-  const { data, error } = await sb.from('jobs').select('*').gte('day', addDays(today(), -90)).order('day').order('start_time');
+  const { data, error } = await sb.from('jobs').select('*').or(`day.gte.${addDays(today(), -90)},and(finished_at.not.is.null,paid_at.is.null)`).order('day').order('start_time');
   if (error) throw error;
   return data.map(fromRow);
 }
