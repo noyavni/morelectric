@@ -718,3 +718,26 @@ export async function passkeyLogin() {
 
 // ---------- comparing items between invoices ----------
 export const skuKey = s => String(s || '').toUpperCase().replace(/[\s\-./]/g, '');
+
+// ---------- item pictures (price list) ----------
+// Each photo is one private file named after the item, so no table is needed.
+const photoName = key => btoa(String.fromCharCode(...new TextEncoder().encode(key.slice(0, 150)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') + '.jpg';
+const photoKey = name => { try { return new TextDecoder().decode(Uint8Array.from(atob(name.replace(/\.jpg$/, '').replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))); } catch { return ''; } };
+const noBucket = e => new Error(/bucket not found/i.test(e.message || '') ? 'שמירת תמונות עוד לא הופעלה במסד הנתונים (items.sql)' : e.message);
+export async function itemPhotos() {
+  if (!sb) { const out = {}; for (const k of local.itemPhotos || []) { const b = await idbDo('readonly', s => s.get(`item/${photoName(k)}`)); if (b) out[k] = globalThis.URL.createObjectURL(b); } return out; }
+  const user = await getUser(), names = [];
+  for (let at = 0; ; at += 1000) { const { data, error } = await sb.storage.from('items').list(user.id, { limit: 1000, offset: at }); if (error) throw noBucket(error); names.push(...data.map(x => x.name)); if (data.length < 1000) break; }
+  if (!names.length) return {};
+  const { data, error } = await sb.storage.from('items').createSignedUrls(names.map(n => `${user.id}/${n}`), 86400); if (error) throw noBucket(error);
+  return Object.fromEntries(data.map((x, i) => [photoKey(names[i]), x.signedUrl]).filter(x => x[0] && x[1]));
+}
+export async function saveItemPhoto(key, blob) {
+  if (!sb) { await idbDo('readwrite', s => s.put(blob, `item/${photoName(key)}`)); local.itemPhotos = [...new Set([...(local.itemPhotos || []), key])]; saveLocal(); return globalThis.URL.createObjectURL(blob); }
+  const user = await getUser(), { error } = await sb.storage.from('items').upload(`${user.id}/${photoName(key)}`, blob, { contentType: 'image/jpeg', upsert: true });
+  if (error) throw noBucket(error); return globalThis.URL.createObjectURL(blob);
+}
+export async function deleteItemPhoto(key) {
+  if (!sb) { await idbDo('readwrite', s => s.delete(`item/${photoName(key)}`)); local.itemPhotos = (local.itemPhotos || []).filter(k => k !== key); saveLocal(); return; }
+  const user = await getUser(), { error } = await sb.storage.from('items').remove([`${user.id}/${photoName(key)}`]); if (error) throw noBucket(error);
+}

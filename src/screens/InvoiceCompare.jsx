@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import * as store from '../store.js';
+import { ItemPhoto } from '../itemPhotos.jsx';
 import { Sheet, useToast } from '../components.jsx';
 import { money, invKindOf, invTopicOf } from '../util.js';
 import { discountPdf, refundPdf, sharePdf } from '../report.js';
@@ -83,6 +84,9 @@ function DiscWarn({ d }) {
 // prices. Items with one purchase, or with an unconfirmed price, come last.
 const rank = i => (i.offers.length < 2 || i.check ? -1 : Math.round(Math.abs(i.change) * 1000));
 const byChange = (a, b) => rank(b) - rank(a) || (rank(a) < 0 ? 0 : b.max / b.min - a.max / a.min) || b.offers.length - a.offers.length || a.desc.localeCompare(b.desc, 'he');
+// The item's name without what sticks to it on the line: the number of the delivery note, filler letters and stars, reversed brackets.
+export const cleanName = s => String(s || '').replace(/(^|\s)[A-Z]{2}\d{8}(?=\s|$)/g, ' ').replace(/(^|\s)י{2,}(?=\s|$)/g, ' ').replace(/\*{2,}/g, ' ')
+  .replace(/\)\s*([^()]*?)\s*\((?=\s|$)/g, '($1)').replace(/\(\s*\)/g, ' ').replace(/\s+/g, ' ').trim();
 export function matchItems(invoices, data, byName) {
   const groups = new Map(), copies = copiesOf(invoices, data);
   for (const inv of invoices) {
@@ -92,8 +96,9 @@ export function matchItems(invoices, data, byName) {
       const net = exVat(netOf(r), d.basis), k = keyOf(r, byName);
       if (!(net > 0) || !k) return;
       const g = groups.get(k) || { key: k, sku: r.sku, desc: '', names: new Set(), by: new Map() };
-      g.names.add(r.desc);
-      if (r.desc.length > g.desc.length) g.desc = r.desc;
+      const said = cleanName(r.desc);
+      g.names.add(said);
+      if (said.length > g.desc.length) g.desc = said;
       const o = g.by.get(inv.id) || { inv, qty: 0, sum: 0, lists: 0, rows: [] }, q = r.qty || 1;  // twice on one invoice: the average price
       o.qty += q; o.sum += net * q; o.lists += exVat(Math.max(r.unit, netOf(r)), d.basis) * q; o.rows.push({ ...r, n }); g.by.set(inv.id, o); groups.set(k, g);
     });
@@ -382,6 +387,7 @@ export function History({ item, hidden, list, nameOf, data, read, open, close })
     <Sheet open={!!item && !hidden} onClose={hidden ? () => {} : close} label="הפריט לפי חודשים">
       {all && <>
         <h3>{all.desc || 'פריט'}</h3>
+        <ItemPhoto item={all} />
         <p className="muted small" style={{ margin: '2px 0 0' }}>{all.sku ? <>מק"ט <span dir="ltr">{all.sku}</span></> : 'בלי מק"ט'} · {[...names].join(', ')}</p>
         {left > 0 && <p className="cmp-wait" role="status">מחפש את הפריט בשאר החשבוניות… נשארו {left}</p>}
         {all.check && <p className="cmp-doubt">{all.check}. כדאי לבדוק בחשבונית לפני שמסתמכים על השינוי.</p>}

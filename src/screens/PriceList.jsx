@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import * as store from '../store.js';
+import { ItemPic } from '../itemPhotos.jsx';
 import { useToast } from '../components.jsx';
 import { money } from '../util.js';
 import { pricesCsv, pricesPdf, sharePdf } from '../report.js';
@@ -57,7 +58,7 @@ function List({ invoices, rules }) {
       <p className="muted small" aria-live="polite">{shown.length === 1 ? 'פריט אחד' : `${shown.length} פריטים`}{doubt > 0 && ` · ${doubt} לבדיקה`}{!left && failed > 0 && ` · ${failed === 1 ? 'מחשבונית אחת לא נקראו פריטים' : `מ-${failed} חשבוניות לא נקראו פריטים`}`}</p>
       {!shown.length && !left && <p className="muted">{q ? 'לא נמצא פריט כזה במחירון.' : 'לא נמצאו פריטים בחשבוניות של הספק הזה.'}</p>}
       <ul className="find-list">{shown.slice(0, max).map(i => <li key={i.key}><button className="ghost find-item" onClick={() => setItem(i)}>
-        <span><b>{i.desc || 'פריט'}</b><small className="muted">{i.sku ? <>מק"ט <span dir="ltr">{i.sku}</span></> : 'בלי מק"ט'}</small><small className="muted">נכון ל-{dmy(i.date)}{i.uom && ` · ל${i.uom === 'יח' ? 'יחידה' : i.uom}`}</small></span>
+        <ItemPic item={i} /><span><b>{i.desc || 'פריט'}</b><small className="muted">{i.sku ? <>מק"ט <span dir="ltr">{i.sku}</span></> : 'בלי מק"ט'}</small><small className="muted">נכון ל-{dmy(i.date)}{i.uom && ` · ל${i.uom === 'יח' ? 'יחידה' : i.uom}`}</small></span>
         <span className="find-price">{i.price == null ? <small>לבדיקה</small> : <><b>{money(i.price)}</b>{i.off > 0 && <small className="muted"><s>{money(i.list)}</s> · {i.off}% הנחה</small>}{i.doubt ? <small className="find-disc">לבדיקה</small> : i.from !== i.to && <Change v={i.change} />}</>}</span>
       </button></li>)}</ul>
       {shown.length > max && <button onClick={() => setMax(max + 200)}>הצגת עוד פריטים ({shown.length - max})</button>}
