@@ -4,6 +4,7 @@ import { Sheet, MessageSheet, useToast, Logo, copy, Attachments, DayTabs } from 
 import MorningDoc, { MorningDocs } from './MorningDoc.jsx';
 import { FinishPanel, FinishSheet, FINISH_LABEL, Unbilled, canFinish, docFor, finishState } from './FinishJob.jsx';
 import { OwedLine } from './Owed.jsx';
+import { CostSheet, ProfitPanel } from './Profit.jsx';
 import { Colleagues } from './Settings.jsx';
 import { DAY_NAMES, addDays, today, parseDay, dayLabel, hh, durText, hoursFor, holding, isPast, overlaps, room, freeHours, confirmText, reminderText, waLink, colleagueText, transferClientText, transferUrl, transferState, transferLabel, TRANSFER_STATES, uid, money, phoneKey, catIcon, categoryOf } from '../util.js';
 
@@ -15,6 +16,7 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
   const [open, setOpen] = useState(null);    // job being viewed
   const [msg, setMsg] = useState(null);
   const [md, setMd] = useState(null); // job getting a Morning document (invoice, receipt…)
+  const [costs, setCosts] = useState(null);
   const [fin, setFin] = useState(null); // job being closed with "סיימתי"
   const [blockDay, setBlockDay] = useState(false);
   const [transfer, setTransfer] = useState(null); // job being handed to a colleague
@@ -140,8 +142,9 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
         </div>
       </main>
       <AddSheet hour={add} day={sel} profile={profile} jobs={jobs} onClose={() => setAdd(null)} reload={reload} />
-      <JobSheet job={open} profile={profile} jobs={jobs} onClose={() => setOpen(null)} reload={reload} onMessage={setMsg} onFinish={j => { setOpen(null); setFin(j); }} onBill={j => { setOpen(null); bill(j); }} onTransfer={j => { setOpen(null); setTransfer(j); }}
+      <JobSheet job={open} profile={profile} jobs={jobs} onClose={() => setOpen(null)} reload={reload} onMessage={setMsg} onCosts={j => { setOpen(null); setCosts(j); }} onFinish={j => { setOpen(null); setFin(j); }} onBill={j => { setOpen(null); bill(j); }} onTransfer={j => { setOpen(null); setTransfer(j); }}
         onMorning={j => { setOpen(null); setMd({ job: j, who: clients.find(c => c.key === phoneKey(j.phone)) || {}, price: j.price, priceNote: j.priceNote, type: 320 }); }} />
+      <CostSheet job={costs} jobs={jobs} onClose={() => setCosts(null)} reload={reload} />
       <FinishSheet job={fin} profile={profile} jobs={jobs} onClose={() => setFin(null)} reload={reload} onBill={bill} />
       <MorningDoc req={md} profile={profile} reload={reload} onClose={() => setMd(null)} onMessage={setMsg} />
       <TransferSheet job={transfer} profile={profile} setProfile={setProfile} onClose={() => setTransfer(null)} reload={reload} />
@@ -209,7 +212,7 @@ function AddSheet({ hour, day, profile, jobs, onClose, reload }) {
   );
 }
 
-export function JobSheet({ job, profile, jobs, onClose, reload, onMessage, onTransfer, onMorning, onFinish, onBill }) {
+export function JobSheet({ job, profile, jobs, onClose, reload, onMessage, onTransfer, onMorning, onFinish, onBill, onCosts }) {
   const toast = useToast();
   if (!job) return <Sheet open={false} onClose={onClose} />;
   const remove = async () => {
@@ -228,6 +231,7 @@ export function JobSheet({ job, profile, jobs, onClose, reload, onMessage, onTra
       <Attachments list={job.attachments} />
       <MorningDocs job={job} />
       <FinishPanel job={job} reload={reload} onClose={onClose} />
+      <ProfitPanel job={job} onCosts={onCosts} />
       <TransferPanel job={job} profile={profile} reload={reload} onMessage={m => { onClose(); onMessage(m); }} onTransfer={onTransfer} />
       {!isBlock && job.status === 'approved' && !job.finishedAt && <button className="pri fin-next" onClick={() => onFinish(job)}>✓ סיימתי</button>}
       {finishState(job) === 'open' && <button className="pri fin-next" onClick={() => onBill(job)}>הפקת חשבונית</button>}

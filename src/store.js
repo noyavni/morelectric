@@ -21,7 +21,7 @@ const fromRow = r => ({
   transferTo: r.transferred_to || null,
   price: r.price != null ? +r.price : null, priceNote: r.price_note || '', quoteStatus: r.quote_status || null, quoteToken: r.quote_token || null,
   attachments: r.attachments || [], category: r.category || null, morning: r.morning || null,
-  finishedAt: r.finished_at || null, finalPrice: r.final_price != null ? +r.final_price : null, extras: r.extras || [], billedAt: r.billed_at || null, paidAt: r.paid_at || null,
+  finishedAt: r.finished_at || null, finalPrice: r.final_price != null ? +r.final_price : null, extras: r.extras || [], billedAt: r.billed_at || null, paidAt: r.paid_at || null, costs: r.costs || [],
 });
 const toRow = j => ({
   id: j.id, day: j.day, start_time: toTime(j.start), end_time: toTime(j.start + j.duration), kind: j.kind, status: j.status, all_day: !!j.allDay,
@@ -29,7 +29,7 @@ const toRow = j => ({
   transferred_to: j.transferTo || null,
   price: j.price ?? null, price_note: j.priceNote || null, quote_status: j.quoteStatus || null,
   attachments: j.attachments || [], category: j.category || null, morning: j.morning || null,
-  finished_at: j.finishedAt || null, final_price: j.finalPrice ?? null, extras: j.extras || [], billed_at: j.billedAt || null, paid_at: j.paidAt || null,
+  finished_at: j.finishedAt || null, final_price: j.finalPrice ?? null, extras: j.extras || [], billed_at: j.billedAt || null, paid_at: j.paidAt || null, costs: j.costs || [],
 });
 
 // ---------- local demo backend ----------
@@ -175,7 +175,7 @@ export async function saveProfile(p) {
 // ---------- owner: jobs ----------
 export async function listJobs() {
   if (!sb) return local.jobs.slice();
-  const { data, error } = await sb.from('jobs').select('*').or(`day.gte.${addDays(today(), -90)},and(finished_at.not.is.null,paid_at.is.null)`).order('day').order('start_time');
+  const { data, error } = await sb.from('jobs').select('*').or(`day.gte.${addDays(today(), -90)},finished_at.not.is.null`).order('day').order('start_time');
   if (error) throw error;
   return data.map(fromRow);
 }

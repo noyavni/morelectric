@@ -5,6 +5,7 @@ import MorningDoc from './MorningDoc.jsx';
 import { FinishSheet, Unbilled, canFinish, docFor } from './FinishJob.jsx';
 import { JobSheet, TransferAnswers, TransferSheet } from './Calendar.jsx';
 import { debtors } from './Owed.jsx';
+import { CostSheet, profitOf } from './Profit.jsx';
 import { followed, owedSum } from './Invoices.jsx';
 import { addDays, catIcon, categoryOf, dayLabel, hh, money, onWayText, phoneKey, telLink, today, waLink } from '../util.js';
 
@@ -14,7 +15,7 @@ const when = k => (k === today() ? 'היום' : k === addDays(today(), 1) ? 'מ�
 const nowHour = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
 
 export default function Today({ profile, jobs, clients = [], reload, setProfile }) {
-  const [open, setOpen] = useState(null), [fin, setFin] = useState(null), [md, setMd] = useState(null), [msg, setMsg] = useState(null), [transfer, setTransfer] = useState(null);
+  const [open, setOpen] = useState(null), [fin, setFin] = useState(null), [costs, setCosts] = useState(null), [md, setMd] = useState(null), [msg, setMsg] = useState(null), [transfer, setTransfer] = useState(null);
   const [quotes, setQuotes] = useState(false), [bal, setBal] = useState(lastBalance), [balErr, setBalErr] = useState(false), [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick(n => n + 1), 60_000); return () => clearInterval(t); }, []);  // the next job changes with the clock
   useEffect(() => {
@@ -32,6 +33,7 @@ export default function Today({ profile, jobs, clients = [], reload, setProfile 
   const waiting = jobs.filter(j => j.status === 'pending' && j.kind !== 'block'), sent = jobs.filter(j => j.quoteStatus === 'sent' && ['pending', 'approved'].includes(j.status) && !j.finishedAt);
   const fresh = waiting.filter(j => j.quoteStatus !== 'sent'), said = fresh.filter(j => j.quoteStatus === 'accepted').length;
   const owe = debtors(jobs), owed = owe.reduce((t, c) => t + c.total, 0), late = owe.filter(c => c.days >= 30).length;
+  const month = jobs.filter(j => j.kind !== 'block' && j.finishedAt && j.finalPrice > 0 && j.day.slice(0, 7) === today().slice(0, 7)).map(profitOf), known = month.filter(p => p.linked), miss = month.length - known.length;
   const who = j => clients.find(c => c.key === phoneKey(j.phone)) || {};
   const bill = (j, payType) => setMd(docFor(j, who(j), payType));
   const show = j => (j.status === 'pending' ? (location.hash = '#/requests') : setOpen(j));
@@ -64,11 +66,13 @@ export default function Today({ profile, jobs, clients = [], reload, setProfile 
       <div className="day-money">
         <a href="#/clients/owed"><small>חייבים לך</small><b>{money(Math.round(owed * 100) / 100)}</b><small className="muted">{!owe.length ? 'אין חובות פתוחים' : `${owe.length === 1 ? 'לקוח אחד' : `${owe.length} לקוחות`}${late ? ` · ${late} מעל 30 יום` : ''}`}</small></a>
         <a href="#/invoices"><small>אתה חייב</small><b>{bal ? (bal.name ? money(Math.round(bal.sum * 100) / 100) : '–') : balErr ? '–' : '…'}</b><small className="muted">{bal ? (!bal.name ? 'צריך לבחור ספק בחשבוניות' : `${bal.name} · ${!bal.count ? 'הכול שולם' : bal.count === 1 ? 'חשבונית אחת' : `${bal.count} חשבוניות`}`) : balErr ? 'לא נטען כרגע' : 'טוען'}</small></a>
+        <a className="wide" href="#/profit"><small>רווח מעבודות החודש</small><b>{known.length ? money(Math.round(known.reduce((t, p) => t + p.left, 0) * 100) / 100) : '–'}</b><small className="muted">{!month.length ? 'עוד לא נסגרו עבודות החודש' : miss ? `${miss === 1 ? 'לעבודה אחת' : `ל-${miss} עבודות`} חסר שיוך חומרים` : 'אחרי חומרים ומע"מ'}</small></a>
       </div>
     </main>
-    <JobSheet job={open} profile={profile} jobs={jobs} onClose={() => setOpen(null)} reload={reload} onMessage={setMsg} onFinish={j => { setOpen(null); setFin(j); }} onBill={j => { setOpen(null); bill(j); }} onTransfer={j => { setOpen(null); setTransfer(j); }}
+    <JobSheet job={open} profile={profile} jobs={jobs} onClose={() => setOpen(null)} reload={reload} onMessage={setMsg} onCosts={j => { setOpen(null); setCosts(j); }} onFinish={j => { setOpen(null); setFin(j); }} onBill={j => { setOpen(null); bill(j); }} onTransfer={j => { setOpen(null); setTransfer(j); }}
       onMorning={j => { setOpen(null); setMd({ job: j, who: who(j), price: j.price, priceNote: j.priceNote, type: 320 }); }} />
-    <FinishSheet job={fin} profile={profile} jobs={jobs} onClose={() => setFin(null)} reload={reload} onBill={bill} />
+    <CostSheet job={costs} jobs={jobs} onClose={() => setCosts(null)} reload={reload} />
+      <FinishSheet job={fin} profile={profile} jobs={jobs} onClose={() => setFin(null)} reload={reload} onBill={bill} />
     <MorningDoc req={md} profile={profile} reload={reload} onClose={() => setMd(null)} onMessage={setMsg} />
     <TransferSheet job={transfer} profile={profile} setProfile={setProfile} onClose={() => setTransfer(null)} reload={reload} />
     <MessageSheet msg={msg} onClose={() => setMsg(null)} />

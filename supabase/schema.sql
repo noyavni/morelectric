@@ -47,6 +47,8 @@ alter table jobs add column if not exists morning jsonb;
 -- "סיימתי": when the job was finished, its final price (VAT included) and added materials [{name, qty, price}], when it was billed and paid
 alter table jobs add column if not exists finished_at timestamptz, add column if not exists final_price numeric(10,2),
   add column if not exists extras jsonb not null default '[]', add column if not exists billed_at timestamptz, add column if not exists paid_at date;
+-- material costs of the job, from supplier invoices or typed in: [{inv, name, date, amount}], VAT included
+alter table jobs add column if not exists costs jsonb not null default '[]';
 
 -- What the professional keeps about a client, keyed by phone digits: edited details, returning, favorite.
 create table if not exists clients (

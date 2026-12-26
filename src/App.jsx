@@ -3,6 +3,7 @@ import * as store from './store.js';
 import { ToastProvider, Icon } from './components.jsx';
 import Calendar from './screens/Calendar.jsx';
 import Today from './screens/Today.jsx';
+import Profit from './screens/Profit.jsx';
 import Requests from './screens/Requests.jsx';
 import Clients from './screens/Clients.jsx';
 import Settings from './screens/Settings.jsx';
@@ -67,10 +68,10 @@ function Owner({ page, sub }) {
 
   const pending = jobs.filter(j => j.status === 'pending').length;
   const props = { sub, profile, jobs, clients, reload, setProfile };
-  const screens = { today: Today, calendar: Calendar, requests: Requests, invoices: Invoices, compare: CompareScreen, prices: PriceList, clients: Clients, settings: Settings };
+  const screens = { today: Today, profit: Profit, calendar: Calendar, requests: Requests, invoices: Invoices, compare: CompareScreen, prices: PriceList, clients: Clients, settings: Settings };
   const Screen = screens[page] || Today;
   const tabs = [['today', 'יומן', 'cal'], ['requests', 'בקשות', 'inbox'], ['invoices', 'חשבוניות', 'doc'], ['compare', 'השוואה', 'scale'], ['prices', 'מחירון', 'tag'], ['clients', 'לקוחות', 'people'], ['settings', 'הגדרות', 'gear']];
-  const tab = !screens[page] || page === 'calendar' ? 'today' : page;  // the calendar sits under the first tab
+  const tab = !screens[page] || ['calendar', 'profit'].includes(page) ? 'today' : page;  // the calendar sits under the first tab
   return (
     <div className="app">
       {store.mode === 'local' && <div className="demo">מצב הדגמה: הנתונים נשמרים רק בדפדפן הזה</div>}
