@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as store from '../store.js';
-import { Sheet, MessageSheet, useToast, Logo, copy, Attachments, DayTabs } from '../components.jsx';
+import { Sheet, MessageSheet, useToast, Logo, copy, Attachments, DayTabs, WazeBtn } from '../components.jsx';
 import MorningDoc, { MorningDocs } from './MorningDoc.jsx';
 import { FinishPanel, FinishSheet, FINISH_LABEL, Unbilled, canFinish, docFor, finishState } from './FinishJob.jsx';
 import { OwedLine } from './Owed.jsx';
@@ -239,7 +239,7 @@ export function JobSheet({ job, profile, jobs, onClose, reload, onMessage, onTra
         {job.phone && <button className={job.finishedAt || isPast(job.day, job.start) ? '' : 'pri'} onClick={() => { onClose(); onMessage({ title: `הודעה ל${job.clientName || 'לקוח'}`, text: job.day === addDays(today(), 1) ? reminderText(profile, job) : confirmText(profile, job), phone: job.phone }); }}>הודעה ללקוח</button>}
         {!isBlock && <button className="morning-btn" onClick={() => onMorning(job)}>🧾 חשבונית / קבלה</button>}
         {!isBlock && !job.finishedAt && !['sent', 'seen'].includes(transferState(job)) && <button onClick={() => onTransfer(job)}>העברה לקולגה</button>}
-        {job.address && <a className="btn" href={`https://waze.com/ul?q=${encodeURIComponent(job.address)}`} target="_blank" rel="noopener">ניווט</a>}
+        {job.address && <WazeBtn address={job.address} />}
         <button className="danger" onClick={remove}>{isBlock ? 'הסרת החסימה' : 'ביטול העבודה'}</button>
         <button className="ghost" onClick={onClose}>סגירה</button>
       </div>

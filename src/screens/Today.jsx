@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as store from '../store.js';
-import { DayTabs, MessageSheet } from '../components.jsx';
+import { DayTabs, MessageSheet, WazeBtn } from '../components.jsx';
 import MorningDoc from './MorningDoc.jsx';
 import { FinishSheet, Unbilled, canFinish, docFor } from './FinishJob.jsx';
 import { JobSheet, TransferAnswers, TransferSheet } from './Calendar.jsx';
@@ -45,7 +45,7 @@ export default function Today({ profile, jobs, clients = [], reload, setProfile 
         <p className="nj-when"><b>{next.day === today() && next.start <= h ? 'עכשיו' : 'העבודה הבאה'}</b><span>{when(next.day)}, {hh(next.start)}–{hh(next.start + next.duration)}</span></p>
         <button className="ghost nj-main" onClick={() => setOpen(next)}><b>{next.clientName || next.title || 'עבודה'}</b><span>{catIcon(categoryOf(next))} {next.title || next.note}</span>{next.address && <span>{next.address}</span>}</button>
         <div className="nj-acts">
-          {next.address && <a className="btn" href={`https://waze.com/ul?q=${encodeURIComponent(next.address)}&navigate=yes`} target="_blank" rel="noopener">ניווט</a>}
+          {next.address && <WazeBtn address={next.address} />}
           {next.phone && <a className="btn" href={telLink(next.phone)}>חיוג</a>}
           {next.phone && <a className="btn" href={waLink(next.phone, onWayText(profile, next))} target="_blank" rel="noopener">אני בדרך</a>}
         </div>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as store from '../store.js';
-import { LogoMark } from '../components.jsx';
+import { LogoMark, WazeBtn } from '../components.jsx';
 import { dayLabel, hh, telLink, waLink } from '../util.js';
 
 // The page a colleague opens from a handed-over job. No login; the token in the link is the key.
@@ -43,7 +43,7 @@ export default function Transfer({ token }) {
               <div className="row-gap">
                 {t.clientPhone && <a className="btn pri" href={telLink(t.clientPhone)}>התקשרות ללקוח</a>}
                 {t.clientPhone && <a className="btn" href={waLink(t.clientPhone, `היי ${(t.clientName || '').split(' ')[0]}, כאן ${t.colleague}. אגיע לעבודה ${dayLabel(t.day)} ב-${hh(t.start)}, במקום ${t.business}.`)} target="_blank" rel="noopener">וואטסאפ ללקוח</a>}
-                {t.address && <a className="btn" href={`https://waze.com/ul?q=${encodeURIComponent(t.address)}`} target="_blank" rel="noopener">ניווט</a>}
+                {t.address && <WazeBtn address={t.address} web />}
               </div>
             </div>
             : t.state === 'declined' ? <div className="done no" role="status"><h2>התשובה נשלחה</h2><p>עדכנו את {t.business} שהעבודה לא מתאימה. תודה על התשובה המהירה.</p></div>

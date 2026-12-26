@@ -548,3 +548,7 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .cost-pick button,.profit li button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 2px;text-align:start;font-weight:400}.cost-pick b,.profit b{font-variant-numeric:tabular-nums}.cost-hand{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,130px) auto;gap:8px}.cost-hand input{min-width:0}
 .cost-foot{position:sticky;bottom:calc(-20px - env(safe-area-inset-bottom));background:var(--surface);margin:14px 0 calc(-20px - env(safe-area-inset-bottom));padding:8px 0 calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}.cost-foot p{margin:4px 0}.cost-sum{display:flex;justify-content:space-between;font-size:18px}
 .profit select{margin-bottom:14px}.profit>ul{border:1px solid var(--line);border-radius:16px;background:var(--surface);padding:0 14px}.profit li b{font-size:18px}.pr-left{text-align:end;flex:none}.pr-add{flex:none;color:var(--copper);font-weight:700}.profit .miss{margin:0 0 12px}
+
+/* Waze button */
+.btn.waze{display:inline-flex;align-items:center;justify-content:center;gap:8px}.waze svg{width:26px;height:26px;flex:none;fill:#0a0a0a;background:#33ccff;border-radius:7px;padding:3px}
+.nj-acts .btn.waze{display:flex}

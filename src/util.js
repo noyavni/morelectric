@@ -36,6 +36,10 @@ export function room(profile, jobs, day, start, skipId) {
 }
 
 export const waLink = (phone, text) => `https://wa.me/972${String(phone || '').replace(/\D/g, '').replace(/^0/, '')}?text=${encodeURIComponent(text)}`;
+// Waze with the address already in it. On a phone the app itself is opened, not its web page.
+const onPhone = () => /iPhone|iPad|Android/i.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+export const wazeWeb = address => `https://www.waze.com/ul?q=${encodeURIComponent(String(address || '').trim())}&navigate=yes`;
+export const wazeLink = address => (onPhone() ? wazeWeb(address).replace('https://www.waze.com/ul', 'waze://') : wazeWeb(address));
 export const telLink = phone => `tel:${String(phone || '').replace(/[^\d+]/g, '')}`;
 
 // Messages to clients: short, warm, first names, the way you'd text someone yourself.
