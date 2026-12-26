@@ -76,6 +76,7 @@ export const transferLabel = j => {
   return TRANSFER_STATES[st] || '';
 };
 export const transferClientText = (p, j, c) => `${hi(j)}, עדכון קטן: העבודה ${whenWord(j.day)} ב-${hh(j.start)}${at(j)} תתבצע על ידי ${c.name}${c.trade ? ` (${c.trade})` : ''}. המועד נשאר כמו שקבענו.\nהטלפון: ${c.phone}\nאם יש שאלות, אפשר לכתוב לי או ישירות ל${firstName(c.name)}.\n${sign(p)}`;
+export const onWayText = (p, j) => `${hi(j)}, אני בדרך אליך. נתראה בקרוב!\n${sign(p)}`;
 export const reminderText = (p, j) => `${hi(j)}, רק תזכורת קטנה: נתראה מחר ב-${hh(j.start)}${at(j)}.\nאם משהו השתנה, לכתוב לי ונסתדר.\n${sign(p)}`;
 
 // A payment reminder for everything one client owes: gentle at first, clearer after two weeks and after a month.

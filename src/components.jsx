@@ -31,6 +31,9 @@ export function copy(text, toast) {
   navigator.clipboard.writeText(text).then(() => toast('הועתק'), () => toast('ההעתקה נחסמה'));
 }
 
+// The first tab holds two screens: the day at a glance and the full calendar.
+export const DayTabs = ({ on }) => <div className="seg-nav" role="tablist">{[['today', 'היום שלי', '#/'], ['calendar', 'יומן', '#/calendar']].map(([k, t, href]) => <a key={k} role="tab" aria-selected={on === k} className={on === k ? 'on' : ''} href={href}>{t}</a>)}</div>;
+
 // A ready message to a client: WhatsApp, copy, call.
 export function MessageSheet({ msg, onClose }) {
   const toast = useToast();

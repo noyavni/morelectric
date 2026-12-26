@@ -343,6 +343,7 @@ const isReceipt = x => /קבלה|receipt/i.test(docText(x)) && !/חשבונית|
 // A credit note is taken off what is owed.
 export const isCredit = x => /זיכוי|credit note/i.test(`${x.subject || ''} ${x.fileName || ''}`);
 const owedOf = x => (isCredit(x) ? -Math.abs(x.amount || 0) : x.amount || 0);
+export const owedSum = xs => owed(xs);
 const owed = xs => xs.reduce((t, x) => t + owedOf(x), 0);
 function StoreBalance({ store: { name, all, items }, pay, show, choose, owner }) {
   const [open, setOpen] = useState(false), [until, setUntil] = useState(''), [paidToo, setPaidToo] = useState(false), [day, setDay] = useState(today());

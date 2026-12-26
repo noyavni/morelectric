@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as store from '../store.js';
-import { Sheet, MessageSheet, useToast, Logo, copy, Attachments } from '../components.jsx';
+import { Sheet, MessageSheet, useToast, Logo, copy, Attachments, DayTabs } from '../components.jsx';
 import MorningDoc, { MorningDocs } from './MorningDoc.jsx';
 import { FinishPanel, FinishSheet, FINISH_LABEL, Unbilled, canFinish, docFor, finishState } from './FinishJob.jsx';
 import { OwedLine } from './Owed.jsx';
@@ -85,6 +85,7 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
         </div>
       </header>
       <main>
+        <DayTabs on="calendar" />
         <Unbilled jobs={jobs} onBill={j => bill(j)} onFinish={setFin} onOpen={setOpen} reload={reload} />
         <OwedLine jobs={jobs} />
         <TransferAnswers jobs={jobs} profile={profile} reload={reload} onMessage={setMsg} onTransfer={setTransfer} />
@@ -208,7 +209,7 @@ function AddSheet({ hour, day, profile, jobs, onClose, reload }) {
   );
 }
 
-function JobSheet({ job, profile, jobs, onClose, reload, onMessage, onTransfer, onMorning, onFinish, onBill }) {
+export function JobSheet({ job, profile, jobs, onClose, reload, onMessage, onTransfer, onMorning, onFinish, onBill }) {
   const toast = useToast();
   if (!job) return <Sheet open={false} onClose={onClose} />;
   const remove = async () => {
@@ -329,7 +330,7 @@ function TransferPanel({ job, profile, reload, onMessage, onTransfer }) {
 }
 
 // Answers from colleagues that the owner hasn't seen yet, at the top of the calendar.
-function TransferAnswers({ jobs, profile, reload, onMessage, onTransfer }) {
+export function TransferAnswers({ jobs, profile, reload, onMessage, onTransfer }) {
   const toast = useToast();
   const list = jobs.filter(j => ['accepted', 'declined'].includes(transferState(j)) && !j.transferTo.ack);
   if (!list.length) return null;
@@ -355,7 +356,7 @@ function TransferAnswers({ jobs, profile, reload, onMessage, onTransfer }) {
   );
 }
 
-function TransferSheet({ job, profile, setProfile, onClose, reload }) {
+export function TransferSheet({ job, profile, setProfile, onClose, reload }) {
   const toast = useToast();
   const [pick, setPick] = useState(null);
   const [adding, setAdding] = useState(false);

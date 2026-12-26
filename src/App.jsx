@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import * as store from './store.js';
 import { ToastProvider, Icon } from './components.jsx';
 import Calendar from './screens/Calendar.jsx';
+import Today from './screens/Today.jsx';
 import Requests from './screens/Requests.jsx';
 import Clients from './screens/Clients.jsx';
 import Settings from './screens/Settings.jsx';
@@ -15,8 +16,8 @@ import PriceList from './screens/PriceList.jsx';
 import * as lock from './lock.js';
 import { LogoMark } from './components.jsx';
 
-// Routes live in the hash so the app works on any static host: #/, #/requests, #/clients, #/settings, #/book/<slug>, #/quote/<token>, #/transfer/<token>
-const readRoute = () => (location.hash.replace(/^#\/?/, '') || 'calendar').split('/');
+// Routes live in the hash so the app works on any static host: #/ (today), #/calendar, #/requests, #/clients, #/settings, #/book/<slug>, #/quote/<token>, #/transfer/<token>
+const readRoute = () => (location.hash.replace(/^#\/?/, '') || 'today').split('/');
 function useRoute() {
   const [r, setR] = useState(readRoute);
   useEffect(() => { const f = () => setR(readRoute()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
@@ -66,9 +67,10 @@ function Owner({ page, sub }) {
 
   const pending = jobs.filter(j => j.status === 'pending').length;
   const props = { sub, profile, jobs, clients, reload, setProfile };
-  const screens = { calendar: Calendar, requests: Requests, invoices: Invoices, compare: CompareScreen, prices: PriceList, clients: Clients, settings: Settings };
-  const Screen = screens[page] || Calendar;
-  const tabs = [['calendar', 'יומן', 'cal'], ['requests', 'בקשות', 'inbox'], ['invoices', 'חשבוניות', 'doc'], ['compare', 'השוואה', 'scale'], ['prices', 'מחירון', 'tag'], ['clients', 'לקוחות', 'people'], ['settings', 'הגדרות', 'gear']];
+  const screens = { today: Today, calendar: Calendar, requests: Requests, invoices: Invoices, compare: CompareScreen, prices: PriceList, clients: Clients, settings: Settings };
+  const Screen = screens[page] || Today;
+  const tabs = [['today', 'יומן', 'cal'], ['requests', 'בקשות', 'inbox'], ['invoices', 'חשבוניות', 'doc'], ['compare', 'השוואה', 'scale'], ['prices', 'מחירון', 'tag'], ['clients', 'לקוחות', 'people'], ['settings', 'הגדרות', 'gear']];
+  const tab = !screens[page] || page === 'calendar' ? 'today' : page;  // the calendar sits under the first tab
   return (
     <div className="app">
       {store.mode === 'local' && <div className="demo">מצב הדגמה: הנתונים נשמרים רק בדפדפן הזה</div>}
@@ -77,8 +79,8 @@ function Owner({ page, sub }) {
       <Screen {...props} />
       <nav className="nav" aria-label="ניווט">
         {tabs.map(([id, label, icon]) => (
-          <a key={id} href={`#/${id === 'calendar' ? '' : id}`} className={(screens[page] ? page : 'calendar') === id ? 'on' : ''}
-            aria-current={(screens[page] ? page : 'calendar') === id ? 'page' : undefined}>
+          <a key={id} href={`#/${id === 'today' ? '' : id}`} className={tab === id ? 'on' : ''}
+            aria-current={tab === id ? 'page' : undefined}>
             <Icon name={icon} />{label}
             {id === 'requests' && pending > 0 && <span className="badge">{pending}</span>}
           </a>
