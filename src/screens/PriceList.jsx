@@ -63,7 +63,7 @@ function List({ invoices, rules }) {
       </button></li>)}</ul>
       {shown.length > max && <button onClick={() => setMax(max + 200)}>הצגת עוד פריטים ({shown.length - max})</button>}
       {shown.length > 0 && <div className="price-out"><button className="primary" disabled={!!busy || left > 0} onClick={() => send('pdf')}>{busy === 'pdf' ? 'מכין…' : 'מחירון PDF'}</button><button disabled={!!busy || left > 0} onClick={() => send('csv')}>קובץ לאקסל</button></div>}
-      {rows.length > 0 && !left && <PhotoPack items={rows} />}
+      {rows.length > 0 && !left && <PhotoPack items={rows} rules={rules} />}
       <p className="muted small">המחיר הוא ליחידה, אחרי הנחה, מהחשבונית האחרונה שבה הפריט נקנה. חשבונית חדשה מעדכנת את המחירון לבד.</p>
       <History item={item} hidden={!!view} list={mine} nameOf={x => names[x.id]} data={data} read={read} open={inv => setView({ inv, key: item.key })} close={() => setItem(null)} />
       <Preview inv={view?.inv} name={view && names[view.inv.id]} focus={view ? (data[view.inv.id]?.rows || []).map((r, n) => ({ ...r, n })).filter(r => keyOf(r, true) === view.key) : null} basis={view && data[view.inv.id]?.basis}

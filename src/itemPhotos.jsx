@@ -40,7 +40,7 @@ async function shrink(file) {
 
 // the owner's photos: item key → address. One list for the whole screen.
 let cache = null; const subs = new Set(), tell = () => subs.forEach(f => f(n => n + 1));
-const load = () => (cache ||= { map: {}, wait: store.itemPhotos().then(m => { cache.map = m; tell(); }).catch(() => {}) });
+const load = () => (cache ||= { map: {}, wait: store.itemPhotos().then(m => { cache.map = { ...m, ...cache.map }; cache.known = true; tell(); }).catch(e => { cache.err = e; }) });
 export function useItemPhotos() {
   const [, bump] = useState(0);
   useEffect(() => { subs.add(bump); load(); return () => subs.delete(bump); }, []);
@@ -67,28 +67,54 @@ export function ItemPhoto({ item }) {
     {mine && <button className="linklike" disabled={busy} onClick={drop}>הסרת התמונה</button>}</div></div>;
 }
 
-// A file with many pictures at once ({ morPictures: 1, pictures: { maker's number: JPEG in base64 } }). It fills only items
-// that have no photo yet, so it never replaces the owner's own.
-export function PhotoPack({ items }) {
-  const toast = useToast(), mine = useItemPhotos(), [left, setLeft] = useState(0);
+// Many pictures at once: { morPictures: 1, pictures: { item number: JPEG in base64 } }. Only items that have no photo yet
+// are filled, so the owner's own photos are never replaced.
+// The full number is looked up first: two suppliers' items can share the number that follows the letters.
+const picOf = (pack, sku) => (sku ? [sku, bare(sku)].map(k => Object.hasOwn(pack.pictures, k) && pack.pictures[k]).find(Boolean) : null);
+const bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+let filling = false, left = 0;
+async function fill(pack, items) {
+  await load().wait;
+  if (!cache.known) { const e = cache.err; cache = null; throw e || new Error('התמונות השמורות לא נקראו'); }  // not knowing what is saved, nothing is written
+  if (filling) return 0;
+  filling = true;
+  const todo = items.filter(i => picOf(pack, i.sku) && !cache.map[i.key]); let done = 0, at = 0, bad = null;
+  left = todo.length; tell();
+  const work = async () => { while (at < todo.length && !bad) { const i = todo[at++]; try {
+    const url = await store.saveItemPhoto(i.key, new Blob([bytes(picOf(pack, i.sku))], { type: 'image/jpeg' }));
+    cache.map = { ...cache.map, [i.key]: url }; done++; left--; tell(); } catch (e) { bad = e; } } };
+  await Promise.all([work(), work(), work(), work()]);
+  filling = false; left = 0; tell();
+  if (bad) throw new Error(`${done ? `נוספו ${done} תמונות, ואז: ` : ''}${bad.message || 'הטעינה נכשלה'}`);
+  return done;
+}
+const added = n => (n === 1 ? 'נוספה תמונה אחת' : `נוספו ${n} תמונות`);
+
+// The owner's ready-made pictures wait on the site as a locked file; its key is kept only in the owner's own settings.
+// They are filled in once, by itself, and the settings remember it, so a photo that was removed does not come back.
+const READY = '1', KEY = 'pictures:key', DONE = 'pictures:done';
+let tried = false;
+async function fillReady(items, rules) {
+  const key = rules[KEY]?.name; if (tried || !key || rules[DONE]?.name === READY) return 0;
+  tried = true;
+  const r = await fetch(`${import.meta.env.BASE_URL}pictures.bin`); if (!r.ok) throw new Error('קובץ התמונות לא נמצא');
+  const box = new Uint8Array(await r.arrayBuffer()), k = await crypto.subtle.importKey('raw', bytes(key), 'AES-GCM', false, ['decrypt']);
+  const pack = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.slice(0, 12) }, k, box.slice(12))));
+  if (items.filter(i => picOf(pack, i.sku)).length * 2 < Object.keys(pack.pictures).length) { tried = false; return 0; }  // another supplier's list
+  const n = await fill(pack, items); await store.saveSupplierRules([DONE], { name: READY });
+  return n;
+}
+
+export function PhotoPack({ items, rules }) {
+  const toast = useToast(); useItemPhotos();
+  useEffect(() => { fillReady(items, rules).then(n => n && toast(added(n))).catch(e => toast(`טעינת התמונות נעצרה: ${e.message || 'הקובץ לא נפתח'}`)); }, [items]); // eslint-disable-line
   const put = async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    let done = 0;
     try {
       let pack; try { pack = JSON.parse(await f.text()); } catch { /* not such a file */ }
       if (pack?.morPictures !== 1 || !pack.pictures) throw new Error('זה לא קובץ תמונות למחירון');
-      // the full number first: two suppliers' items can share the number that follows the letters
-      const picOf = sku => [sku, bare(sku)].map(k => Object.hasOwn(pack.pictures, k) && pack.pictures[k]).find(Boolean);
-      const todo = items.filter(i => i.sku && !mine[i.key] && picOf(i.sku));
-      if (!todo.length) { toast('אין בקובץ תמונות לפריטים שחסרה להם תמונה'); return; }
-      for (const i of todo) {
-        setLeft(todo.length - done);
-        const blob = new Blob([Uint8Array.from(atob(picOf(i.sku)), c => c.charCodeAt(0))], { type: 'image/jpeg' });
-        const url = await store.saveItemPhoto(i.key, blob); cache.map = { ...cache.map, [i.key]: url }; done++;
-      }
-      toast(done === 1 ? 'נוספה תמונה אחת' : `נוספו ${done} תמונות`);
-    } catch (err) { toast(`${done ? `נוספו ${done} תמונות, ואז: ` : ''}${err.message || 'הטעינה נכשלה'}`); }
-    setLeft(0); tell();
+      const n = await fill(pack, items); toast(n ? added(n) : 'אין בקובץ תמונות לפריטים שחסרה להם תמונה');
+    } catch (err) { toast(err.message || 'הטעינה נכשלה'); }
   };
   return <label className="btn pack-btn">{left ? `שומר תמונות… נשארו ${left}` : 'טעינת קובץ תמונות'}<input type="file" accept=".json,application/json" disabled={!!left} onChange={put} /></label>;
 }
