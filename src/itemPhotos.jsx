@@ -77,11 +77,13 @@ export function PhotoPack({ items }) {
     try {
       let pack; try { pack = JSON.parse(await f.text()); } catch { /* not such a file */ }
       if (pack?.morPictures !== 1 || !pack.pictures) throw new Error('זה לא קובץ תמונות למחירון');
-      const todo = items.filter(i => i.sku && !mine[i.key] && Object.hasOwn(pack.pictures, bare(i.sku)));
+      // the full number first: two suppliers' items can share the number that follows the letters
+      const picOf = sku => [sku, bare(sku)].map(k => Object.hasOwn(pack.pictures, k) && pack.pictures[k]).find(Boolean);
+      const todo = items.filter(i => i.sku && !mine[i.key] && picOf(i.sku));
       if (!todo.length) { toast('אין בקובץ תמונות לפריטים שחסרה להם תמונה'); return; }
       for (const i of todo) {
         setLeft(todo.length - done);
-        const blob = new Blob([Uint8Array.from(atob(pack.pictures[bare(i.sku)]), c => c.charCodeAt(0))], { type: 'image/jpeg' });
+        const blob = new Blob([Uint8Array.from(atob(picOf(i.sku)), c => c.charCodeAt(0))], { type: 'image/jpeg' });
         const url = await store.saveItemPhoto(i.key, blob); cache.map = { ...cache.map, [i.key]: url }; done++;
       }
       toast(done === 1 ? 'נוספה תמונה אחת' : `נוספו ${done} תמונות`);
