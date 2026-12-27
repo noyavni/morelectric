@@ -61,7 +61,7 @@ const NOTIFY_ = true;
 function setup() {
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   const props = PropertiesService.getScriptProperties();
-  props.deleteProperty('since'); props.deleteProperty('start'); props.deleteProperty('tried');
+  props.deleteProperty('since'); props.deleteProperty('start'); props.deleteProperty('tried'); props.deleteProperty('dead');
   ScriptApp.newTrigger('importInvoices').timeBased().everyDays(1).atHour(6).inTimezone('Asia/Jerusalem').create();
   importInvoices();
 }
@@ -153,7 +153,6 @@ const LINKS_ = [
   /https:\\/\\/(?:www\\.)?invoice-one\\.com\\/ViewerNew\\/pages\\/Y_GreeViewer_document\\/\\w+/i,
   /https?:\\/\\/clm\\.co\\.il\\/L\\/\\?[\\w&=;-]+/i,
   /https:\\/\\/api\\.rivhit\\.co\\.il\\/pdf\\/FileService\\.svc\\/GetDocument\\/[\\w\\/-]+/i,
-  /https:\\/\\/inv\\.payplus\\.co\\.il\\/view\\/\\w+/i,
   /https:\\/\\/sms\\.mishloha\\.co\\.il\\/InvoicePDF\\/[\\w-]+/i,
   /https:\\/\\/formit\\.strauss-water\\.com(?::443)?\\/formit\\/ActiveDocument\\/FormMonitor\\?env_name=flex_linkp;GUID=[\\w-]+/i,
   /https:\\/\\/mast\\.co\\.il\\/bill-viewer\\/[\\w%.~+=-]+/i,
@@ -176,45 +175,69 @@ function abs_(u, base) {
   return root + '/' + dir.concat(u).join('/');
 }
 function isPdf_(b) { return b.length > 100 && b[0] === 37 && b[1] === 80 && b[2] === 68 && b[3] === 70 && b[4] === 45; }
-// מחזיר { bytes } או { why }. עוקב אחרי הפניות, ומדף צפייה עובר לקובץ ה-PDF שמופיע בו, באותו אתר בלבד.
+// אתרים שהדף שלהם טוען את החשבונית בנפרד: אותן בקשות שהדף עצמו שולח, לפי הקישור שבמייל בלבד
+function special_(url) {
+  const json = u => { const res = UrlFetchApp.fetch(u, { muteHttpExceptions: true, headers: { 'Content-Type': 'application/json' } }); if (res.getResponseCode() !== 200) throw new Error('האתר החזיר שגיאה ' + res.getResponseCode()); return JSON.parse(res.getContentText().replace(/^\\uFEFF/, '')); };
+  let k = url.match(/^https:\\/\\/mast\\.co\\.il\\/bill-viewer\\/(.+)$/i);
+  if (k) { // מים וארנונה: רשימת השוברים, ואז קובץ לכל שובר
+    const api = 'https://api.mast.co.il/mast/api/', list = json(api + 'Stubs/GetStubsByGuidForPresentingStubs?guid=' + encodeURIComponent(decodeURIComponent(k[1]))).stubExtentionList || [];
+    return list.slice(0, 6).filter(x => x.guidId).map(x => UrlFetchApp.fetch(api + 'stubs/GetPdfFileByStubGuidIdForBillViewer?guidId=' + encodeURIComponent(x.guidId), { muteHttpExceptions: true }).getContent());
+  }
+  k = url.match(/^https:\\/\\/(?:www\\.)?invoice-one\\.com\\/ViewerNew\\/pages\\/Y_GreeViewer_document\\/(\\w+)/i);
+  if (k) return [Utilities.base64Decode((json('https://invoice-one.com/viewernew/api/GreeViewer/Document/GetPDF?DocumentID=' + k[1]).Entity || {}).ArrData || '')];
+  return null;
+}
+// מחזיר { files } או { why }. soft: תקלה זמנית באתר, שווה לנסות שוב בימים הבאים. עוקב אחרי הפניות, ומדף צפייה עובר לקובץ ה-PDF שמופיע בו, באותו אתר בלבד.
 function getPdf_(start) {
+  try {
+    const files = special_(start), good = (files || []).filter(isPdf_);
+    if (files) return good.length && good.length === files.length ? { files: good } : { why: 'האתר לא החזיר קובץ' };
+  } catch (e) { return { why: String(e.message).split('http')[0].slice(0, 90), soft: true }; }
   const jar = {}, queue = [[start, 0]], done = {};
-  let why = 'לא נמצא קובץ בדף', info = '';
+  let why = 'לא נמצא קובץ בדף', info = '', soft = false;
   for (let n = 0; queue.length && n < 10; n++) {
-    const url = queue[0][0], depth = queue.shift()[1];
-    if (done[url]) continue; done[url] = 1;
+    const [url, depth, form] = queue.shift();
+    if (done[url + !!form]) continue; done[url + !!form] = 1; soft = false;
     let res;
-    try { res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: false, headers: jar[host_(url)] ? { Cookie: jar[host_(url)] } : {} }); }
-    catch (e) { why = 'האתר לא ענה'; continue; }
+    try { res = UrlFetchApp.fetch(url, Object.assign({ muteHttpExceptions: true, followRedirects: false, headers: jar[host_(url)] ? { Cookie: jar[host_(url)] } : {} }, form ? { method: 'post', payload: form } : {})); }
+    catch (e) { why = 'האתר לא ענה'; soft = true; info += '\\n   ' + host_(url) + ': ' + String(e.message).split('http')[0].slice(0, 90); continue; }
     const code = res.getResponseCode(), h = res.getAllHeaders(), get = k => { const f = Object.keys(h).filter(x => x.toLowerCase() === k)[0]; return f ? h[f] : ''; };
     const set = [].concat(get('set-cookie') || []).map(c => String(c).split(';')[0]);
     if (set.length) jar[host_(url)] = [jar[host_(url)]].concat(set).filter(String).filter(Boolean).join('; ');
     if (code >= 300 && code < 400 && get('location')) { queue.unshift([abs_(String(get('location')).replace(/ /g, '%20'), url), depth]); continue; }
     if (code === 401 || code === 403) { why = 'האתר דורש כניסה'; continue; }
-    if (code !== 200) { why = 'האתר החזיר שגיאה ' + code; continue; }
+    if (code !== 200) { why = 'האתר החזיר שגיאה ' + code; soft = code >= 500; continue; }
     const bytes = res.getContent();
-    if (isPdf_(bytes)) return { bytes: bytes };
+    if (isPdf_(bytes)) return { files: [bytes] };
     const html = res.getContentText();
     // לבדיקה בלבד: מה יש בדף, בלי המפתחות שבכתובות
     info += '\\n   ' + host_(url) + ' · ' + String(get('content-type')).split(';')[0] + ' · ' + html.length + ' תווים · ' + ((html.match(/<title[^>]*>([^<]*)/i) || [])[1] || '').trim().slice(0, 60) + ' · '
       + (html.match(/(?:src|href|action)=["'][^"']+|["'][^"'\\s<>]*\\/api\\/[^"'\\s<>]*/gi) || []).filter(x => !/\\.(css|png|svg|jpg|ico|woff2?)/i.test(x)).slice(0, 12).map(x => x.replace(/[?#].*$/, '').replace(/[\\w%+=-]{25,}/g, '…')).join(' , ');
     const inside = (html.match(/JVBERi0[A-Za-z0-9+\\/=]{200,}/) || [])[0];
-    if (inside) { try { const b = Utilities.base64Decode(inside); if (isPdf_(b)) return { bytes: b }; } catch (e) {} }
+    if (inside) { try { const b = Utilities.base64Decode(inside); if (isPdf_(b)) return { files: [b] }; } catch (e) {} }
     if (/captcha/i.test(html)) { why = 'האתר מבקש אימות אנושי'; continue; }
     if (/type=["']?password|קוד חד.פעמי|ארבע ספרות|תעודת זהות/i.test(html)) why = 'האתר מבקש פרטים מזהים';
     if (depth > 1) continue;
+    // דף ששולח את עצמו הלאה: רק טופס עם שדות נסתרים, באותו אתר
+    if (/<body[^>]*onload=[^>]*submit\\(/i.test(html)) {
+      const act = (html.match(/<form[^>]*action=["']([^"']+)/i) || [])[1], fields = html.match(/<input[^>]*>/gi) || [], data = {};
+      if (act && fields.length && fields.every(x => /type=["']hidden/i.test(x)) && site_(abs_(act, url)) === site_(url)) {
+        fields.forEach(x => { data[(x.match(/name=["']([^"']*)/i) || [])[1] || ''] = (x.match(/value=["']([^"']*)/i) || [])[1] || ''; });
+        queue.push([abs_(act, url), depth + 1, data]); continue;
+      }
+    }
     const seen = {};
     (html.replace(/&amp;/g, '&').replace(/\\\\\\//g, '/').match(/["'][^"'<>\\s]{4,1500}["']/g) || []).map(x => x.slice(1, -1))
       .filter(x => /\\.pdf(\\?|#|$)|\\/pdf\\/|getpdf|pdf=|InvoicePDF|DownloadDoc/i.test(x) && !/\\.(js|css|png|svg|jpg|ico)(\\?|$)|unsubscribe|adobe/i.test(x))
       .map(x => abs_(x, url)).filter(x => site_(x) === site_(url) && !seen[x] && (seen[x] = 1)).slice(0, 3).forEach(x => queue.push([x, depth + 1]));
   }
-  return { why: why, info: info };
+  return { why: why, info: info, soft: soft };
 }
 // בדיקה: פותח קישור אחד לכל ספק וכותב ביומן אם הקובץ ירד. לא שולח ולא שומר כלום.
 function checkLinks() {
   const by = {};
   noFile_(Date.now() + 3 * 60 * 1000, true).forEach(x => { if (x.url && !by[host_(x.url)]) by[host_(x.url)] = x; });
-  Object.keys(by).forEach(h => { const r = getPdf_(by[h].url); console.log((r.bytes ? '✓ ' : '✗ ') + by[h].name + ' (' + h + '): ' + (r.bytes ? 'הקובץ ירד, ' + Math.round(r.bytes.length / 1024) + 'KB' : r.why + (r.info || ''))); });
+  Object.keys(by).forEach(h => { const r = getPdf_(by[h].url); console.log((r.files ? '✓ ' : '✗ ') + by[h].name + ' (' + h + '): ' + (r.files ? 'הקובץ ירד, ' + Math.round(r.files[0].length / 1024) + 'KB' : r.why + (r.info || ''))); });
 }
 
 // חשבונות שהגיעו בלי קובץ PDF ועוד לא נשלחה עליהם התראה. רק קורא: לא פותח קישורים ולא משנה כלום.
@@ -230,8 +253,8 @@ function sendBills_(l) {
 function noFile_(until, all) {
   // מדלגים רק על מייל שנשלחה עליו התראה, עבר למערכת, ואין עוד מה לנסות להוריד ממנו
   const told = {}, out = [], inApp = {}, mailed = {}, linked = {}, tries = {};
-  told_('linked').forEach(id => { linked[id] = 1; }); told_('tried').forEach(id => { tries[id] = (tries[id] || 0) + 1; });
-  told_('billsent').forEach(id => { inApp[id] = 1; }); told_().forEach(id => { mailed[id] = 1; if (!all && inApp[id] && (linked[id] || tries[id] >= 3)) told[id] = 1; });
+  told_('linked').forEach(id => { linked[id] = 1; }); told_('tried').forEach(id => { tries[id] = (tries[id] || 0) + 1; }); told_('dead').forEach(id => { tries[id] = 9; });
+  told_('billsent').forEach(id => { inApp[id] = 1; }); told_().forEach(id => { mailed[id] = 1; if (!all && inApp[id] && (linked[id] || tries[id] >= 9)) told[id] = 1; });
   for (let at = 0; at < 300; at += 50) {
     const threads = GmailApp.search(NOFILE_ + ' after:' + FROM_, at, 50);
     for (const t of threads) for (const m of t.getMessages()) {
@@ -250,7 +273,7 @@ function noFile_(until, all) {
       if (file && GmailApp.search('has:attachment filename:"' + file.replace(/"/g, '') + '"', 0, 1).length) continue; // הקובץ הגיע במייל אחר
       const url = file ? '' : linkOf_(m);
       if (!file && !url && !/https?:/.test(body)) continue;
-      out.push({ id: id, url: url, done: !!linked[id], tryIt: !!url && !linked[id] && !(tries[id] >= 3), from: from, at: m.getDate().toISOString(), when: m.getDate(), mailed: !!mailed[id], inApp: !!inApp[id], file: file, day: Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'yyyy-MM-dd'), date: Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'dd/MM/yyyy'), name: name, subject: subject.replace(/^((Fwd|FW|RE): ?)+/i, ''), lost: !!file, link: t.getPermalink() });
+      out.push({ id: id, url: url, done: !!linked[id], tryIt: !!url && !linked[id] && !(tries[id] >= 9), from: from, at: m.getDate().toISOString(), when: m.getDate(), mailed: !!mailed[id], inApp: !!inApp[id], file: file, day: Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'yyyy-MM-dd'), date: Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'dd/MM/yyyy'), name: name, subject: subject.replace(/^((Fwd|FW|RE): ?)+/i, ''), lost: !!file, link: t.getPermalink() });
     }
     if (threads.length < 50) break;
   }
@@ -334,16 +357,21 @@ function importInvoices() {
       if (closed[x.id] || !x.tryIt) { x.over = 1; continue; } // כבר טופל במערכת, או שאין קישור לחשבונית
       if (Date.now() - began > 5 * 60 * 1000) { later = true; x.wait = 1; continue; }
       const got = getPdf_(x.url);
-      if (!got.bytes) { x.why = got.why; tell_('tried', [x]); console.log('✗ ' + x.date + ' ' + x.name + ': ' + got.why); continue; }
-      const fp = print_(got.bytes);
-      const res = UrlFetchApp.fetch(URL_, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify({
-        token: TOKEN_, messageId: x.id, index: 90, from: x.from, fromName: x.name, subject: x.subject, date: x.at, kind: 'expense', known: !!seen[fp],
-        fileName: x.subject.replace(/[^\\wא-ת -]+/g, ' ').trim().slice(0, 80) + '.pdf', data: seen[fp] ? '' : Utilities.base64Encode(got.bytes) }) });
-      let b = {}; try { b = JSON.parse(res.getContentText() || '{}'); } catch (e) {}
-      if (b.saved || b.duplicate) {
-        x.got = 1; seen[fp] = 1; tell_('linked', [x]); addRec_(rec, x.name, x.when);
+      if (!got.files) { x.why = got.why; tell_(got.soft ? 'tried' : 'dead', [x]); // תקלה זמנית: מנסים עד 9 פעמים. אחרת לא מנסים שוב
+        console.log('✗ ' + x.date + ' ' + x.name + ': ' + got.why); continue; }
+      let bad = '';
+      for (let i = 0; i < got.files.length && !bad; i++) {
+        const bytes = got.files[i], fp = print_(bytes);
+        const res = UrlFetchApp.fetch(URL_, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify({
+          token: TOKEN_, messageId: x.id, index: 90 + i, from: x.from, fromName: x.name, subject: x.subject, date: x.at, kind: 'expense', known: !!seen[fp],
+          fileName: x.subject.replace(/[^\\wא-ת -]+/g, ' ').trim().slice(0, 80) + (i ? ' ' + (i + 1) : '') + '.pdf', data: seen[fp] ? '' : Utilities.base64Encode(bytes) }) });
+        let b = {}; try { b = JSON.parse(res.getContentText() || '{}'); } catch (e) {}
+        if (!b.saved && !b.duplicate) { bad = res.getResponseCode() + ' ' + res.getContentText().slice(0, 120); break; }
+        seen[fp] = 1; addRec_(rec, x.name, x.when);
         if (b.saved) { saved++; fresh.push([x.date, x.name, 'ירד מהקישור במייל']); } else dup++;
-      } else { x.why = 'המערכת לא קיבלה את הקובץ'; tell_('tried', [x]); console.log(res.getResponseCode() + ' ' + res.getContentText().slice(0, 120)); }
+      }
+      if (bad) { x.why = 'המערכת לא קיבלה את הקובץ'; tell_('tried', [x]); console.log(bad); }
+      else { x.got = 1; tell_('linked', [x]); }
     }
     if (handled) { tell_('linked', found.filter(x => x.over && !x.done)); tell_('nofile', found.filter(x => (x.got || closed[x.id]) && !x.mailed)); } // ירד או טופל: אין על מה להתריע
     bare = found.filter(x => !x.mailed && !x.got && !x.wait && !closed[x.id]);
