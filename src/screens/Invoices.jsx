@@ -16,6 +16,7 @@ const safe = s => String(s || '').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, 
 // Numbered by invoice date within its month: 01, 02, ...
 const numbered = list => list.slice().sort((a, b) => a.date.localeCompare(b.date) || (a.receivedAt || '').localeCompare(b.receivedAt || '')).map((x, i) => ({ ...x, no: String(i + 1).padStart(2, '0') }));
 
+import Bills, { billsOf } from './Bills.jsx';
 export default function Invoices({ profile, news }) {
   const toast = useToast();
   const [raw, setList] = useState(null);
@@ -58,6 +59,7 @@ export default function Invoices({ profile, news }) {
   if (!raw) return <><Head n={0} /><main><div className="center muted">טוען…</div></main></>;
   const list = raw.filter(x => invKindOf(x) === kind), nIncome = raw.filter(x => invKindOf(x) === 'income').length;
   const nOther = raw.filter(x => invKindOf(x) === 'other').length, nExpense = raw.length - nIncome - nOther;
+  const nBills = billsOf(rules, raw).filter(b => b.state === 'open').length;
   const months = [...new Set(list.map(x => x.date.slice(0, 7)))].sort().reverse();
   const byMonth = m => numbered(list.filter(x => x.date.startsWith(m)));
   const addr = store.inboxAddress(profile);
@@ -166,10 +168,11 @@ export default function Invoices({ profile, news }) {
           <label htmlFor="inv-up" className="btn file-btn" style={{ marginTop: 10 }}>{busy || 'העלאת PDF ידנית'}</label>
         </div>
 
-        {raw.length > 0 && <div className="seg kind-tabs" role="tablist" aria-label="הוצאות או הכנסות">
+        {(raw.length > 0 || nBills > 0) && <div className="seg kind-tabs" role="tablist" aria-label="הוצאות או הכנסות">
           <button role="tab" aria-selected={kind === 'expense'} className={kind === 'expense' ? 'on' : ''} onClick={() => { setKind('expense'); setOpen(null); setOpenGroup(null); }}>הוצאות <span className="muted">({nExpense})</span></button>
           <button role="tab" aria-selected={kind === 'income'} className={kind === 'income' ? 'on' : ''} onClick={() => { setKind('income'); setOpen(null); setOpenGroup(null); }}>הכנסות <span className="muted">({nIncome})</span></button>
           {(nOther > 0 || kind === 'other') && <button role="tab" aria-selected={kind === 'other'} className={kind === 'other' ? 'on' : ''} onClick={() => { setKind('other'); setOpen(null); setOpenGroup(null); }}>לא חשבוניות <span className="muted">({nOther})</span></button>}
+          <button role="tab" aria-selected={kind === 'bills'} className={kind === 'bills' ? 'on' : ''} onClick={() => { setKind('bills'); setQ(''); setOpen(null); setOpenGroup(null); }}>לטיפול {nBills > 0 && <span className="bill-n">{nBills}</span>}</button>
         </div>}
         {raw.length > 0 && <div className="search" role="search">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
@@ -194,7 +197,7 @@ export default function Invoices({ profile, news }) {
               ))}
             </ul>}
           </section>;
-        })() : <>
+        })() : kind === 'bills' ? <Bills rules={rules} list={raw} setRules={setRules} reload={load} show={show} /> : <>
         {kind === 'other' && <div className="kind-note">
           <p className="muted small">הצעות מחיר, תעודות משלוח, הזמנות וחשבונות עסקה. הם לא חשבוניות, ולכן לא נספרים בהכנסות ובהוצאות ולא נשלחים לרואה החשבון.</p>
           {list.length > 0 && <DeleteBtn items={list} label="לא חשבוניות" group onDone={load} />}

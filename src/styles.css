@@ -401,7 +401,7 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .face-offer-box .pri svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
 /* price comparison */
-.kind-tabs{flex-wrap:wrap}
+.kind-tabs{display:grid;grid-template-columns:1fr 1fr}.kind-tabs button{white-space:nowrap}
 .cmp-set{display:grid;gap:4px;margin-bottom:12px}
 .cmp-set select{margin:0}
 .cmp-sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0 8px}
@@ -565,3 +565,7 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .new-inv ul{list-style:none;margin:0;padding:0}.new-inv li{border-top:1px solid var(--line)}
 .new-inv li>a,.new-inv li>button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:52px;padding:6px 2px;text-align:start;color:var(--ink);text-decoration:none;border-radius:0}
 .new-inv li span{display:grid;min-width:0}.new-inv li small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.new-inv .num{white-space:nowrap}
+
+.kind-tabs{display:grid;grid-template-columns:1fr 1fr}.kind-tabs button{white-space:nowrap}.bill-n{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--copper);color:#fff;font-size:13px}
+.bill{padding:12px 14px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}.bill h3,.bill p{margin:0}.bill p{margin-top:2px;overflow-wrap:anywhere}.bill .row-gap{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}.bill .row-gap>*{margin:0;width:100%;justify-content:center;text-align:center}
+.bill-old{display:grid;flex:1;min-width:0}

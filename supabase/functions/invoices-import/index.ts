@@ -5,6 +5,7 @@
 // which the app shows inside the script it gives the owner.
 //
 // POST JSON { token, messageId, index, from, fromName, subject, date, fileName, data (base64 PDF) }
+// or { token, bills: [{ id, date, name, subject, lost, file, link }] } -> { bills: n }: bills that came without a file.
 //   -> { saved: true, supplier } | { duplicate: true } | { error }
 // The same attachment (messageId + index) is never saved twice, so the script can safely run again over old mail.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -41,6 +42,22 @@ Deno.serve(async req => {
     const byYear: Record<string, number> = {};
     for (const r of rows || []) { const y = String(r.invoice_date).slice(0, 4); byYear[y] = (byYear[y] || 0) + 1; }
     return json({ ok: true, total: (rows || []).length, byYear });
+  }
+
+  // Bills that came without a PDF (only a link): listed in the app under חשבוניות > לטיפול. One settings row per email;
+  // a row that exists is left alone, so what the owner already handled stays handled.
+  if (Array.isArray(m.bills)) {
+    const text = (v: unknown, n: number) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
+    const rows = m.bills.slice(0, 200).filter((b: any) => /^[\w-]{1,80}$/.test(String(b?.id || ''))).map((b: any) => ({
+      owner: owner.id, key: `bill:${b.id}`, name: text(b.name, 80), kind: 'open',
+      topic: JSON.stringify({ date: /^\d{4}-\d\d-\d\d$/.test(String(b.date)) ? b.date : '', subject: text(b.subject, 160), lost: !!b.lost, file: text(b.file, 120),
+        link: /^https:\/\/mail\.google\.com\//.test(String(b.link)) ? String(b.link).slice(0, 400) : '' }),
+    }));
+    if (rows.length) {
+      const { error } = await db.from('supplier_rules').upsert(rows, { onConflict: 'owner,key', ignoreDuplicates: true });
+      if (error) return json({ error: error.message }, 500);
+    }
+    return json({ bills: rows.length });
   }
 
   // Quotes and the like are not invoices: not saved
