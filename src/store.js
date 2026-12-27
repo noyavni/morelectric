@@ -377,6 +377,21 @@ export async function saveClient(c, oldKey) {
   if (error) throw error;
   if (oldKey && oldKey !== c.key) await sb.from('clients').delete().eq('phone_key', oldKey);
 }
+// Clients from the calendar and from requests are kept by themselves. An existing record is never replaced: only empty details are filled.
+export async function keepClients({ add, fill }) {
+  if (!sb) {
+    const all = { ...(local.clients || {}) };
+    add.forEach(c => { all[c.key] ||= { city: '', email: '', note: '', returning: false, favorite: false, ...c }; });
+    fill.forEach(({ key, patch }) => { all[key] = { ...all[key], ...patch }; });
+    local.clients = all; saveLocal(); return;
+  }
+  if (add.length) {
+    const user = await getUser();
+    const { error } = await sb.from('clients').upsert(add.map(c => ({ owner: user.id, phone_key: c.key, name: c.name, phone: c.phone, address: c.address })), { onConflict: 'owner,phone_key', ignoreDuplicates: true });
+    if (error) throw error;
+  }
+  for (const { key, patch } of fill) { const { error } = await sb.from('clients').update(patch).eq('phone_key', key); if (error) throw error; }
+}
 // Same change on many jobs at once, e.g. a client's new name or phone.
 export async function updateJobs(ids, patch) {
   if (!ids.length) return;

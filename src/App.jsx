@@ -14,6 +14,7 @@ import Transfer from './screens/Transfer.jsx';
 import Invoices from './screens/Invoices.jsx';
 import { CompareScreen } from './screens/InvoiceCompare.jsx';
 import PriceList from './screens/PriceList.jsx';
+import { clientsToSave } from './util.js';
 import { useNewInvoices } from './newInvoices.jsx';
 import * as lock from './lock.js';
 import { LogoMark } from './components.jsx';
@@ -46,7 +47,11 @@ function Owner({ page, sub }) {
     if (!user) return;
     store.getProfile().then(setProfile).catch(e => setError(e.message));
   }, [user]);
-  const reload = useCallback(() => Promise.all([store.listJobs(), store.listClients()]).then(([j, c]) => { setJobs(j); setClients(c); }).catch(e => setError(e.message)).finally(() => window.splash?.(100)), []);
+  const reload = useCallback(() => Promise.all([store.listJobs(), store.listClients()]).then(async ([j, c]) => {
+    setJobs(j); setClients(c);
+    const more = clientsToSave(j, c); if (!more.add.length && !more.fill.length) return;
+    try { await store.keepClients(more); setClients(await store.listClients()); } catch { /* tried again on the next load */ }
+  }).catch(e => setError(e.message)).finally(() => window.splash?.(100)), []);
   useEffect(() => { if (!user || !profile) return; reload(); return store.watchJobs(reload); }, [user, profile, reload]);
   // while the app is open and in view, the owner counts as having seen new requests
   useEffect(() => {

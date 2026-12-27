@@ -96,15 +96,42 @@ export function debtText(p, c) {
 // Clients are matched by phone digits. The city is the part after the last comma of the address.
 export const phoneKey = p => String(p || '').replace(/\D/g, '').replace(/^972/, '0');
 export const cityOf = a => { const parts = String(a || '').split(',').map(x => x.trim()).filter(Boolean); return parts.length > 1 ? parts.at(-1) : ''; };
+// A client is known by the phone number. Without one, by the name: under the same-named client if there is exactly one.
+function clientKeys(jobs, saved) {
+  const byName = new Map(), add = (name, key) => { const n = (name || '').trim(); if (n && key) byName.set(n, (byName.get(n) || new Set()).add(key)); };
+  saved.forEach(c => add(c.name, phoneKey(c.phone))); jobs.forEach(j => j.kind !== 'block' && add(j.clientName, phoneKey(j.phone)));
+  return j => {
+    const k = phoneKey(j.phone), n = (j.clientName || '').trim(); if (k || !n) return k;
+    const same = byName.get(n); return same?.size === 1 ? [...same][0] : `name:${n}`;
+  };
+}
+// Everyone in the calendar or in a request who has no record yet (also when the request was declined), and saved
+// records with a detail still missing. What the owner wrote is never replaced.
+export function clientsToSave(jobs, saved = []) {
+  const keyOf = clientKeys(jobs, saved), rec = new Map(saved.map(c => [c.key, c])), found = new Map();
+  for (const j of [...jobs].sort((a, b) => a.day.localeCompare(b.day))) {
+    const key = j.kind === 'block' ? '' : keyOf(j); if (!key) continue;
+    const c = found.get(key) || { key, name: '', phone: '', address: '' };
+    if (j.clientName) c.name = j.clientName.trim(); if (j.phone) c.phone = j.phone.trim(); if (j.address) c.address = j.address.trim();
+    found.set(key, c);
+  }
+  const add = [], fill = [];
+  for (const c of found.values()) {
+    const r = rec.get(c.key); if (!r) { add.push(c); continue; }
+    const patch = Object.fromEntries(['name', 'phone', 'address'].filter(k => !r[k] && c[k]).map(k => [k, c[k]]));
+    if (Object.keys(patch).length) fill.push({ key: c.key, patch });
+  }
+  return { add, fill };
+}
 // One list of clients: built from the calendar, with what the owner saved about each one on top.
 export function buildClients(jobs, saved = []) {
   const rec = new Map(saved.map(c => [c.key, c]));
-  const map = new Map();
+  const map = new Map(), keyOf = clientKeys(jobs, saved);
   for (const j of jobs) {
-    if (!j.phone || j.kind === 'block' || j.status === 'declined') continue;
-    const k = phoneKey(j.phone);
+    const k = j.kind === 'block' || j.status === 'declined' ? '' : keyOf(j);
+    if (!k) continue;
     const c = map.get(k) || { key: k, name: j.clientName, phone: j.phone, address: j.address, jobs: [] };
-    c.jobs.push(j); if (j.clientName) c.name = j.clientName; if (j.address) c.address = j.address;
+    c.jobs.push(j); if (j.phone) c.phone = j.phone; if (j.clientName) c.name = j.clientName; if (j.address) c.address = j.address;
     map.set(k, c);
   }
   for (const r of saved) if (!map.has(r.key)) map.set(r.key, { key: r.key, jobs: [] });
@@ -112,7 +139,7 @@ export function buildClients(jobs, saved = []) {
     const r = rec.get(c.key) || {};
     const jobsSorted = c.jobs.sort((a, b) => b.day.localeCompare(a.day) || b.start - a.start);
     const address = r.address || c.address || '';
-    return { ...c, jobs: jobsSorted, name: r.name || c.name || '', phone: r.phone || c.phone, address, city: r.city || cityOf(address),
+    return { ...c, jobs: jobsSorted, name: r.name || c.name || '', phone: r.phone || c.phone || '', address, city: r.city || cityOf(address),
       note: r.note || '', email: r.email || '', returning: !!r.returning, favorite: !!r.favorite, saved: !!rec.get(c.key) };
   });
 }

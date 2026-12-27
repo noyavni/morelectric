@@ -50,13 +50,13 @@ export default function Clients({ jobs, clients: saved, reload, profile, sub }) 
                 </button>
                 <div className="acts">
                   <button className={`star ${c.favorite ? 'on' : ''}`} onClick={() => toggleFav(c)} aria-pressed={c.favorite} aria-label={c.favorite ? `הסרת ${c.name} מהמועדפים` : `סימון ${c.name} כמועדף`}>{c.favorite ? '★' : '☆'}</button>
-                  <a className="btn" href={telLink(c.phone)} aria-label={`חיוג ל${c.name}`}>חיוג</a>
-                  <a className="btn" href={waLink(c.phone, `היי ${c.name.split(' ')[0] || ''}, `)} target="_blank" rel="noopener">וואטסאפ</a>
+                  {c.phone ? <><a className="btn" href={telLink(c.phone)} aria-label={`חיוג ל${c.name}`}>חיוג</a>
+                  <a className="btn" href={waLink(c.phone, `היי ${c.name.split(' ')[0] || ''}, `)} target="_blank" rel="noopener">וואטסאפ</a></> : <button onClick={() => setEdit(c)}>הוספת טלפון</button>}
                 </div>
                 {open === c.key && (
                   <div className="hist">
                     <div className="det">
-                      <p className="small" style={{ margin: 0 }}><span dir="ltr">{c.phone}</span>{c.address ? ` · ${c.address}` : ''}</p>
+                      <p className="small" style={{ margin: 0 }}>{c.phone ? <span dir="ltr">{c.phone}</span> : 'אין טלפון'}{c.address ? ` · ${c.address}` : ''}</p>
                       <button onClick={() => setEdit(c)}>עריכת פרטים</button>
                     </div>
                     {c.note && <p className="note">📝 {c.note}</p>}
@@ -66,7 +66,7 @@ export default function Clients({ jobs, clients: saved, reload, profile, sub }) 
               </div>
             );
           })}
-          {!list.length && <div className="empty">{s || only !== 'all' ? 'לא נמצאו לקוחות' : 'לקוחות יופיעו כאן אחרי העבודה הראשונה'}</div>}
+          {!list.length && <div className="empty">{s || only !== 'all' ? 'לא נמצאו לקוחות' : 'כל לקוח ששולח בקשה או נכנס ליומן יישמר כאן לבד'}</div>}
         </div></>}
       </main>
       <EditClient client={edit} onClose={() => setEdit(null)} reload={reload} />
