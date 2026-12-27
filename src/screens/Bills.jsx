@@ -49,7 +49,7 @@ export default function Bills({ rules, list, setRules, reload, show, openFolder 
     setBusy('');
   };
   return <section className="bills">
-    <p className="muted small kind-note">חשבונות שהגיעו למייל בלי קובץ, ולכן לא נכנסו לבד. פותחים את המייל, שומרים את החשבונית כ-PDF ומעלים אותה כאן. אחרי ההעלאה היא נכנסת להוצאות ויורדת מהרשימה.</p>
+    <p className="muted small kind-note">חשבונות שהגיעו למייל בלי קובץ. הסקריפט מנסה להוריד לבד את מי שיש לו קישור, וכאן נשאר רק מה שהוא לא הצליח. פותחים את המייל, שומרים את החשבונית כ-PDF ומעלים אותה כאן. אחרי ההעלאה היא נכנסת להוצאות ויורדת מהרשימה.</p>
     <input ref={fileRef} type="file" accept="application/pdf,.pdf" className="sr-only" aria-label="קובץ החשבונית" tabIndex={-1} onChange={upload} />
     {filed && <p className="bill-filed" role="status"><span>✓ החשבונית עברה להוצאות, לתיקייה <b>{filed}</b></span><button onClick={() => openFolder(filed)}>פתיחת התיקייה</button></p>}
     {names.length > 1 && <div className="chips" role="radiogroup" aria-label="ספק">

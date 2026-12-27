@@ -5,7 +5,7 @@
 // which the app shows inside the script it gives the owner.
 //
 // POST JSON { token, messageId, index, from, fromName, subject, date, fileName, data (base64 PDF) }
-// or { token, bills: [{ id, date, name, subject, lost, file, link }] } -> { bills: n }: bills that came without a file.
+// or { token, bills: [{ id, date, name, subject, lost, file, link }] } -> { bills: n, closed: [id] }: bills that came without a file.
 //   -> { saved: true, supplier } | { duplicate: true } | { error }
 // The same attachment (messageId + index) is never saved twice, so the script can safely run again over old mail.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -57,7 +57,9 @@ Deno.serve(async req => {
       const { error } = await db.from('supplier_rules').upsert(rows, { onConflict: 'owner,key', ignoreDuplicates: true });
       if (error) return json({ error: error.message }, 500);
     }
-    return json({ bills: rows.length });
+    // closed: bills the owner already handled in the app. The script does not download those.
+    const { data: gone } = await db.from('supplier_rules').select('key').eq('owner', owner.id).like('key', 'bill:%').in('kind', ['done', 'skip']);
+    return json({ bills: rows.length, closed: (gone || []).map((r: any) => String(r.key).slice(5)) });
   }
 
   // Quotes and the like are not invoices: not saved
@@ -67,7 +69,11 @@ Deno.serve(async req => {
   if (!m.messageId) return json({ error: 'missing messageId' }, 400);
   const { data: seen } = await db.from('invoices').select('id').eq('owner', owner.id).eq('source_key', key).maybeSingle();
   const sender = String((String(m.from || '').match(/[^\s<>"]+@[^\s<>"]+/) || [''])[0]).toLowerCase().slice(0, 120);
-  if (seen) { if (sender) await db.from('invoices').update({ sender }).eq('id', seen.id).is('sender', null); return json({ duplicate: true }); }
+  // the bill's file is in: it leaves the לטיפול list
+  const billDone = () => db.from('supplier_rules').update({ kind: 'done' }).eq('owner', owner.id).eq('key', `bill:${m.messageId}`).eq('kind', 'open');
+  // the same file was already saved from another email
+  if (m.known) { await billDone(); return json({ duplicate: true }); }
+  if (seen) { await billDone(); if (sender) await db.from('invoices').update({ sender }).eq('id', seen.id).is('sender', null); return json({ duplicate: true }); }
 
   let bytes: Uint8Array;
   try { bytes = Uint8Array.from(atob(String(m.data || '')), c => c.charCodeAt(0)); } catch { return json({ error: 'bad file' }, 400); }
@@ -83,7 +89,7 @@ Deno.serve(async req => {
   // The date is the email's date for now; the app reads the real invoice date from the PDF the first time it opens.
   const row: Record<string, unknown> = { owner: owner.id, invoice_date: day, email_date: day, supplier, sender,
     subject: String(m.subject || '').slice(0, 160), file_path: path, file_name: String(m.fileName || 'invoice.pdf').slice(0, 120),
-    source: 'gmail', source_key: key };
+    source: 'gmail', source_key: key, ...(m.kind === 'expense' ? { kind: 'expense' } : {}) };
   let { error } = await db.from('invoices').insert(row);
   // schema.sql not re-run yet: save without the sender rather than lose the file
   if (error && /sender|email_date/.test(error.message)) { delete row.sender; delete row.email_date; ({ error } = await db.from('invoices').insert(row)); }
@@ -92,5 +98,6 @@ Deno.serve(async req => {
     if (/duplicate|unique/i.test(error.message)) return json({ duplicate: true });
     return json({ error: error.message }, 500);
   }
+  await billDone();
   return json({ saved: true, supplier });
 });
