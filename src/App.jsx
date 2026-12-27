@@ -14,6 +14,7 @@ import Transfer from './screens/Transfer.jsx';
 import Invoices from './screens/Invoices.jsx';
 import { CompareScreen } from './screens/InvoiceCompare.jsx';
 import PriceList from './screens/PriceList.jsx';
+import { useNewInvoices } from './newInvoices.jsx';
 import * as lock from './lock.js';
 import { LogoMark } from './components.jsx';
 
@@ -55,6 +56,7 @@ function Owner({ page, sub }) {
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', seen); };
   }, [user, profile]);
 
+  const news = useNewInvoices(!!(user && profile));
   const [locked, setLocked] = useState(lock.isLocked);
   useEffect(() => lock.watchAway(() => setLocked(true)), []);
   useEffect(() => { if (user === null) { lock.markUnlocked(); setLocked(false); } }, [user]);  // a password login is enough
@@ -67,7 +69,7 @@ function Owner({ page, sub }) {
   if (!profile) return <Settings onboarding profile={null} onSaved={setProfile} />;
 
   const pending = jobs.filter(j => j.status === 'pending').length;
-  const props = { sub, profile, jobs, clients, reload, setProfile };
+  const props = { sub, profile, jobs, clients, reload, setProfile, news };
   const screens = { today: Today, profit: Profit, calendar: Calendar, requests: Requests, invoices: Invoices, compare: CompareScreen, prices: PriceList, clients: Clients, settings: Settings };
   const Screen = screens[page] || Today;
   const tabs = [['today', 'יומן', 'cal'], ['requests', 'בקשות', 'inbox'], ['invoices', 'חשבוניות', 'doc'], ['compare', 'השוואה', 'scale'], ['prices', 'מחירון', 'tag'], ['clients', 'לקוחות', 'people'], ['settings', 'הגדרות', 'gear']];
@@ -83,6 +85,7 @@ function Owner({ page, sub }) {
           <a key={id} href={`#/${id === 'today' ? '' : id}`} className={tab === id ? 'on' : ''}
             aria-current={tab === id ? 'page' : undefined}>
             <Icon name={icon} />{label}
+            {id === 'invoices' && news.items.length > 0 && <span className="badge" aria-label={`${news.items.length} חדשות`}>{news.items.length}</span>}
             {id === 'requests' && pending > 0 && <span className="badge">{pending}</span>}
           </a>
         ))}

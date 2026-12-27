@@ -558,3 +558,10 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .item-pic.big{width:132px;height:132px;border-radius:16px}.find-item>.item-pic+span{display:grid;flex:1;min-width:0;overflow-wrap:anywhere}.find-item>span.item-pic{display:grid}
 .item-photo{display:flex;gap:14px;align-items:center;margin:8px 0 14px}.item-photo>div{display:grid;gap:6px;justify-items:start;min-width:0}.item-photo p{margin:0}.item-photo .btn{position:relative}.item-photo input{position:absolute;inset:0;opacity:0;min-height:0;cursor:pointer}.item-photo .linklike{min-height:36px;display:inline-flex;align-items:center}
 .pack-btn{position:relative;margin-top:10px}.pack-btn input{position:absolute;inset:0;opacity:0;min-height:0;cursor:pointer}
+
+/* invoices that came in by themselves, until marked as seen */
+.new-inv{margin:0 0 14px;padding:10px 14px;border:1px solid var(--line);border-inline-start:5px solid var(--copper);border-radius:16px;background:var(--surface)}
+.new-inv-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.new-inv ul{list-style:none;margin:0;padding:0}.new-inv li{border-top:1px solid var(--line)}
+.new-inv li>a,.new-inv li>button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:52px;padding:6px 2px;text-align:start;color:var(--ink);text-decoration:none;border-radius:0}
+.new-inv li span{display:grid;min-width:0}.new-inv li small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.new-inv .num{white-space:nowrap}

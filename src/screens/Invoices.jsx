@@ -5,6 +5,7 @@ import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
 import { yearReport, reportCsv, reportPdf, shareFile } from '../report.js';
 import { today, parseDay, money, waLink, framed, INV_TOPICS, invTopicOf, invTopic, invKindOf, notInvoice, classifyDoc, ruleKeys, ruleFor, mergeByTaxId, mergeByLogo, normName, supplierByLogo, isVagueSupplier, guessOwnerTaxId, ownerIdsOf, readBill, isBrand, usageText, companyDomain, nameFromDomain, energyByAmount, BRAND_IDS, recurringBills } from '../util.js';
+import { NewInvoices } from '../newInvoices.jsx';
 import { gmailScript, gmailManifest, GMAIL_QUERY } from '../gmailScript.js';
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -15,7 +16,7 @@ const safe = s => String(s || '').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, 
 // Numbered by invoice date within its month: 01, 02, ...
 const numbered = list => list.slice().sort((a, b) => a.date.localeCompare(b.date) || (a.receivedAt || '').localeCompare(b.receivedAt || '')).map((x, i) => ({ ...x, no: String(i + 1).padStart(2, '0') }));
 
-export default function Invoices({ profile }) {
+export default function Invoices({ profile, news }) {
   const toast = useToast();
   const [raw, setList] = useState(null);
   const [rules, setRules] = useState({});
@@ -148,6 +149,7 @@ export default function Invoices({ profile }) {
     <>
       <Head n={byMonth(cur).length} />
       <main>
+        <NewInvoices news={{ ...news, items: news.items.map(x => raw.find(y => y.id === x.id)).filter(Boolean) }} onOpen={show} />
         {wa && <div className="due"><span>הקובץ ירד למכשיר. פותחים וואטסאפ ומצרפים אותו:</span><a className="btn pri" href={wa} target="_blank" rel="noopener" onClick={() => setWa('')}>פתיחת וואטסאפ</a></div>}
         {dueOpen && <div className="due">
           <span><b>סוף חודש:</b> {byMonth(due).length} חשבוניות של {monthName(due)} מחכות לרואה החשבון.</span>
@@ -503,7 +505,7 @@ function GmailSetup({ profile }) {
           <div className="row-gap" style={{ marginTop: 6 }}><button type="button" onClick={() => copy(gmailManifest, toast)}>העתקת ההגדרות</button></div></li>
         <li>שומרים (💾), בוחרים למעלה את הפונקציה <b dir="ltr">setup</b> ולוחצים <b dir="ltr">Run</b>.</li>
         <li>Google יבקש אישור: <b dir="ltr">Review permissions</b> ← בוחרים את החשבון. אם מופיע "Google hasn’t verified this app", זה בגלל שזה סקריפט שלך: <b dir="ltr">Advanced</b> ← <b dir="ltr">Go to … (unsafe)</b> ← <b dir="ltr">Allow</b>. ההרשאות: קריאת מיילים, שליחה למערכת, הרצה מתוזמנת ושליחת מייל סיכום אליך בלבד.</li>
-        <li>זהו. בתחתית מופיע כמה קבצים נכנסו. אם יש הרבה מיילים, הסקריפט ממשיך לבד כל 10 דקות עד שסיים, ואחר כך רץ פעם ביום. כשנכנסות חשבוניות חדשות יגיע אליך מייל סיכום.</li>
+        <li>זהו. בתחתית מופיע כמה קבצים נכנסו. אם יש הרבה מיילים, הסקריפט ממשיך לבד אחרי דקה עד שסיים, ואחר כך רץ פעם ביום. כשנכנסות חשבוניות חדשות יגיע אליך מייל סיכום.</li>
       </ol>}
     </>
   );

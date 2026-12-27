@@ -460,10 +460,16 @@ async function seedDemoInvoices() {
   }
   return list;
 }
+let seeding = null;
 export async function listInvoices() {
   if (!sb) {
     // newer sample invoices replace the older samples; files uploaded in the demo stay
-    if (local.invoicesSeeded !== 3) { local.invoices = [...(local.invoices || []).filter(x => x.source === 'upload'), ...(await seedDemoInvoices())]; local.invoicesSeeded = 3; delete local.prices; saveLocal(); }
+    if (local.invoicesSeeded !== 3) await (seeding ||= (async () => {  // two screens can ask at once: seeded only once
+      const fresh = await seedDemoInvoices(), now = Date.now();
+      fresh.slice(0, 2).forEach(x => { x.receivedAt = new Date(now + 1000).toISOString(); });  // two of them show as new
+      local.supplierRules = { ...(local.supplierRules || {}), 'invoices:seen': { name: new Date(now).toISOString() } };
+      local.invoices = [...(local.invoices || []).filter(x => x.source === 'upload'), ...fresh]; local.invoicesSeeded = 3; delete local.prices; saveLocal();
+    })());
     return (local.invoices || []).slice();
   }
   const { data, error } = await sb.from('invoices').select('*').order('invoice_date');
@@ -568,7 +574,7 @@ export async function ensureInboxToken() {
 }
 // The supplier list: { key: { name, topic, kind } }
 export async function listSupplierRules() {
-  if (!sb) return { ...(local.supplierRules || {}) };
+  if (!sb) { await seeding; return { ...(local.supplierRules || {}) }; }
   const { data, error } = await sb.from('supplier_rules').select('key,name,topic,kind');
   if (error) return {}; // table not created yet (schema.sql not re-run): work without it
   return Object.fromEntries(data.map(r => [r.key, { name: r.name || '', topic: r.topic || '', kind: r.kind || '' }]));

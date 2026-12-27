@@ -48,6 +48,7 @@ const hi = j => (firstName(j.clientName) ? `היי ${firstName(j.clientName)}` :
 const sign = p => firstName(p.name);
 const at = j => (j.address ? ` ב${j.address}` : '');
 const whenWord = k => (k === today() ? 'היום' : k === addDays(today(), 1) ? 'מחר' : `ב${dayLabel(k)}`);
+export const dmyDay = k => (k ? k.slice(0, 10).split('-').reverse().join('.') : '');
 export const money = n => `₪${Number(n).toLocaleString('he-IL', { maximumFractionDigits: 2 })}`;
 const agreed = j => (j.price != null && j.quoteStatus === 'accepted' ? `\nהמחיר כמו שסיכמנו: ${money(j.price)}` : '');
 export const confirmText = (p, j) => `${hi(j)}, קבענו! נתראה ${whenWord(j.day)} ב-${hh(j.start)}${at(j)}.${agreed(j)}\nאם משהו משתנה, פשוט לכתוב לי כאן.\n${sign(p)}`;

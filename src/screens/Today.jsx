@@ -5,6 +5,7 @@ import MorningDoc from './MorningDoc.jsx';
 import { FinishSheet, Unbilled, canFinish, docFor } from './FinishJob.jsx';
 import { JobSheet, TransferAnswers, TransferSheet } from './Calendar.jsx';
 import { debtors } from './Owed.jsx';
+import { NewInvoices } from '../newInvoices.jsx';
 import { CostSheet, profitOf } from './Profit.jsx';
 import { followed, owedSum } from './Invoices.jsx';
 import { addDays, catIcon, categoryOf, dayLabel, hh, money, onWayText, phoneKey, telLink, today, waLink } from '../util.js';
@@ -14,7 +15,7 @@ let lastBalance = null;  // shown at once when coming back to the screen
 const when = k => (k === today() ? 'היום' : k === addDays(today(), 1) ? 'מחר' : dayLabel(k));
 const nowHour = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
 
-export default function Today({ profile, jobs, clients = [], reload, setProfile }) {
+export default function Today({ profile, jobs, clients = [], reload, setProfile, news }) {
   const [open, setOpen] = useState(null), [fin, setFin] = useState(null), [costs, setCosts] = useState(null), [md, setMd] = useState(null), [msg, setMsg] = useState(null), [transfer, setTransfer] = useState(null);
   const [quotes, setQuotes] = useState(false), [bal, setBal] = useState(lastBalance), [balErr, setBalErr] = useState(false), [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick(n => n + 1), 60_000); return () => clearInterval(t); }, []);  // the next job changes with the clock
@@ -54,6 +55,7 @@ export default function Today({ profile, jobs, clients = [], reload, setProfile 
       {later.length > 0 && <section className="nj-later" aria-label="אחר כך"><h2>אחר כך {when(next.day)}</h2><ul>{later.map(j => <li key={j.id}><button className="ghost" onClick={() => setOpen(j)}><b>{hh(j.start)}</b><span>{j.clientName || j.title}<small className="muted">{[j.clientName && j.title, j.address].filter(Boolean).join(' · ')}</small></span></button></li>)}</ul></section>}
 
       <h2 className="day-h">מה מחכה</h2>
+      <NewInvoices news={news} />
       <TransferAnswers jobs={jobs} profile={profile} reload={reload} onMessage={setMsg} onTransfer={setTransfer} />
       <Unbilled jobs={jobs} onBill={j => bill(j)} onFinish={setFin} onOpen={setOpen} reload={reload} />
       <ul className="day-wait">

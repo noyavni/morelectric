@@ -3,17 +3,21 @@
 // It reads Gmail (gmail.readonly: it never changes or deletes an email), finds emails with invoice PDFs, names the business
 // by the same rules the app uses, skips files it already sent, and sends each new PDF to the 'invoices-import' function
 // with the owner's private key. Once a day; the first run takes everything from January of the chosen year, and continues
-// on its own every 10 minutes until it is done. When new invoices came in (or something failed) it emails the owner a summary.
+// on its own a minute later until it is done. When new invoices came in (or something failed) it emails the owner a summary.
 
 export const GMAIL_QUERY = 'has:attachment filename:pdf (חשבונית OR "חשבונית מס" OR "חשבונית זיכוי" OR קבלה OR חשבון OR "חשבון חשמל" OR "חשבון מים" OR "דרישת תשלום" OR invoice OR receipt OR bill OR ארנונה OR עירייה OR עיריית OR "מועצה מקומית" OR "מועצה אזורית" OR "שובר תשלום" OR שובר OR "תאגיד מים" OR "תאגיד המים" OR "חשבון תקופתי" OR "צריכת מים" OR from:iec.co.il OR from:mei-sharon.co.il) -subject:"הצעת מחיר" -subject:"תעודת משלוח" -subject:"דוח הכנסות"';
+
+// Bills that came without a PDF: only a link to the supplier's site, or a file that was dropped when the email was forwarded.
+export const NOFILE_QUERY = 'subject:(חשבונית OR החשבונית OR "פירוט חשבון" OR "החשבון שלך" OR שובר OR ארנונה OR "חשבון מים" OR "חשבון חשמל") -filename:pdf -from:me -category:promotions -subject:"הצעת מחיר"';
 
 // Who the business is, from the email's sender and subject: the same names the app files them under.
 // [where to look ('from' or 'subject' or 'any'), pattern, name]. The first that matches wins.
 export const SCRIPT_RULES = [
-  ['any', 'סלקום אנרג|cellcom energy', "סלקום אנרג'י"],
+  ['any', 'סלקום (אנרג|energy)|cellcom energy', "סלקום אנרג'י"],
   ['any', 'בזק אנרג|bezeq energy', "בזק אנרג'י"],
   ['any', 'iec\\.co\\.il|חברת החשמל|israel electric', 'חברת החשמל'],
   ['any', 'mei-?sharon|מעיינות השרון', 'מעיינות השרון'],
+  ['subject', 'ארנונה|החשבון שלך מ(ה)?(מועצה|עירי)', 'ארנונה'],
   ['any', 'cellcom|סלקום', 'סלקום'],
   ['any', 'partner\\.co\\.il|פרטנר|partner communications|החשבונית החודשית שלך', 'Partner'],
   ['any', 'bezeq|בזק', 'בזק'],
@@ -48,6 +52,8 @@ ${SCRIPT_RULES.map(([w, p, n]) => `  ['${w}', /${p}/i, '${js(n)}'],`).join('\n')
 ];
 // מסמכים שהם לא חשבוניות (הצעות מחיר, הזמנות, דוחות): לא נשלחים
 const SKIP_ = /${SCRIPT_SKIP}/i;
+// חשבונות שהגיעו בלי קובץ PDF: רק עם קישור, או שהקובץ נשמט בהעברה. עליהם נשלחת התראה, פעם אחת לכל מייל.
+const NOFILE_ = '${js(NOFILE_QUERY)}';
 // מייל סיכום: true = כשנכנסו חשבוניות חדשות או כשמשהו נכשל. false = אף פעם.
 const NOTIFY_ = true;
 
@@ -138,7 +144,42 @@ function checkRecurring() {
   });
 }
 
-// ממשיך לבד בעוד 10 דקות כשיש עוד מיילים (Google עוצר כל ריצה אחרי 6 דקות)
+// חשבונות שהגיעו בלי קובץ PDF ועוד לא נשלחה עליהם התראה. רק קורא: לא פותח קישורים ולא משנה כלום.
+function told_() { return (PropertiesService.getScriptProperties().getProperty('nofile') || '').split(',').filter(String); }
+function noFile_(until, all) {
+  const told = {}, out = [];
+  if (!all) told_().forEach(id => { told[id] = 1; });
+  for (let at = 0; at < 300; at += 50) {
+    const threads = GmailApp.search(NOFILE_ + ' after:' + FROM_, at, 50);
+    for (const t of threads) for (const m of t.getMessages()) {
+      if (Date.now() > until) return out; // מה שנשאר ייבדק בריצה הבאה
+      const subject = m.getSubject() || '', id = m.getId();
+      if (told[id] || SKIP_.test(subject) || /החשבון שלך (באתר|נוצר)|חובת הפקת|חשבוניות חסרות|^MOR ELECTRIC/.test(subject)) continue;
+      if (!/חשבונית|פירוט חשבון|החשבון שלך|שובר|ארנונה|חשבון (מים|חשמל)/.test(subject)) continue;
+      if (m.getAttachments({ includeInlineImages: false }).some(a => /pdf/i.test(a.getContentType()) || /\\.pdf$/i.test(a.getName()))) continue;
+      const body = m.getPlainBody() || '';
+      // מייל שהועבר: מי שלח אותו במקור
+      const orig = (body.match(/^[\\s>*]*(?:From|מאת):[\\s*]*(.+)$/m) || [])[1] || '', from = orig || m.getFrom();
+      const name = nameOf_(from, subject) || from;
+      if (/הכנסות/.test(name)) continue;
+      // העברה מהאייפון בלי הקובץ משאירה רק את השם שלו: <invoice.pdf>
+      const file = (body.match(/<([^<>\\n]+\\.pdf)>/i) || [])[1] || '';
+      if (file && GmailApp.search('has:attachment filename:"' + file.replace(/"/g, '') + '"', 0, 1).length) continue; // הקובץ הגיע במייל אחר
+      if (!file && !/https?:/.test(body)) continue;
+      out.push({ id: id, date: Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'dd/MM/yyyy'), name: name, subject: subject.replace(/^((Fwd|FW|RE): ?)+/i, ''), lost: !!file, link: t.getPermalink() });
+    }
+    if (threads.length < 50) break;
+  }
+  return out;
+}
+// בדיקה: כל החשבונות שהגיעו בלי קובץ מ-FROM_. לא שולח מייל ולא משנה כלום.
+function checkNoFile() {
+  const l = noFile_(Date.now() + 5 * 60 * 1000, true);
+  console.log('חשבונות בלי קובץ מ-' + FROM_ + ': ' + l.length);
+  l.forEach(x => console.log(x.date + ' · ' + x.name + ' · ' + (x.lost ? 'הקובץ נשמט בהעברה' : 'רק קישור') + ' · ' + x.subject));
+}
+
+// ממשיך לבד בעוד דקה כשיש עוד מיילים (Google עוצר כל ריצה אחרי 6 דקות)
 function continueImport() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'continueImport').forEach(t => ScriptApp.deleteTrigger(t));
   importInvoices();
@@ -189,43 +230,50 @@ function importInvoices() {
       props.setProperty('start', String(start));
     }
   } catch (e) {
-    if (!String(e.message).startsWith('STOP')) throw e;
-    const c = e.message.slice(5, 8);
-    stop = c === '404' ? 'הפונקציה invoices-import לא נמצאה ב-Supabase: צריך להעלות אותה, בדיוק בשם הזה.'
+    // גם בתקלה אחרת ממשיכים לשמירת רשימת הקבצים שנשלחו, כדי ששום חשבונית לא תיכנס פעמיים
+    const c = String(e.message).startsWith('STOP') ? e.message.slice(5, 8) : '';
+    stop = !c ? 'הריצה נעצרה באמצע (' + String(e.message).slice(0, 120) + '). הריצה הבאה תמשיך מאותו מקום.' : c === '404' ? 'הפונקציה invoices-import לא נמצאה ב-Supabase: צריך להעלות אותה, בדיוק בשם הזה.'
       : c === '401' ? 'צריך לכבות את Verify JWT בהגדרות של הפונקציה invoices-import ב-Supabase.'
       : c === '403' ? 'המפתח בסקריפט לא מוכר. מעתיקים שוב את הקוד מהמערכת.' : 'המערכת לא ענתה (' + c + '). בדקו את הפונקציה invoices-import ב-Supabase.';
-    console.log('המערכת לא קיבלה את הקבצים (' + e.message.slice(5, 120) + '). שום מייל לא סומן כטופל, והריצה הבאה תנסה שוב. ' + stop);
+    console.log(!c ? stop : 'המערכת לא קיבלה את הקבצים (' + e.message.slice(5, 120) + '). שום מייל לא סומן כטופל, והריצה הבאה תנסה שוב. ' + stop);
   }
   saveSeen_(seen); saveRec_(rec);
-  if (more) ScriptApp.newTrigger('continueImport').timeBased().after(10 * 60 * 1000).create();
+  if (more) ScriptApp.newTrigger('continueImport').timeBased().after(60 * 1000).create();
   // רק אחרי שעבר על כל המיילים: אילו חשבוניות קבועות לא הגיעו
   const late = more || stop ? [] : missing_(rec);
   late.forEach(x => console.log('⚠️ חסרה חשבונית של ' + x[0] + ': הבאה הייתה צפויה ב-' + x[1].next));
-  console.log('חשבוניות חדשות: ' + saved + ' · כבר היו במערכת: ' + dup + (skipped ? ' · לא חשבוניות (הצעות מחיר, הזמנות): ' + skipped : '') + (failed ? ' · נכשלו: ' + failed : '') + (more ? ' · יש עוד מיילים: ממשיך לבד בעוד 10 דקות' : ' · סיים'));
-  if (NOTIFY_ && (saved || failed || stop || late.length)) notify_(fresh, failed, stop, more, late);
+  let bare = [];
+  if (NOTIFY_ && !more && !stop) try { bare = noFile_(began + 5.3 * 60 * 1000); } catch (e) { console.log('בדיקת החשבונות בלי קובץ לא הושלמה: ' + e.message); }
+  if (bare.length) console.log('חשבונות שהגיעו בלי קובץ: ' + bare.length);
+  console.log('חשבוניות חדשות: ' + saved + ' · כבר היו במערכת: ' + dup + (skipped ? ' · לא חשבוניות (הצעות מחיר, הזמנות): ' + skipped : '') + (failed ? ' · נכשלו: ' + failed : '') + (more ? ' · יש עוד מיילים: ממשיך לבד בעוד דקה' : ' · סיים'));
+  if (NOTIFY_ && (saved || failed || stop || late.length || bare.length) && notify_(fresh, failed, stop, more, late, bare) && bare.length)
+    props.setProperty('nofile', told_().concat(bare.map(x => x.id)).slice(-500).join(','));
 }
 
 // מייל סיכום אליך בלבד
-function notify_(fresh, failed, stop, more, late) {
-  late = late || [];
+function notify_(fresh, failed, stop, more, late, bare) {
+  late = late || []; bare = bare || [];
   const dmy = d => d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4);
   let me = '';
   try { me = Session.getEffectiveUser().getEmail(); } catch (e) {
     console.log('⚠️ החשבוניות נכנסו, אבל מייל הסיכום לא נשלח: חסרות הרשאות. באתר לוחצים "העתקת ההגדרות", מדביקים במקום כל התוכן של appsscript.json, שומרים ומריצים שוב setup.');
-    return;
+    return false;
   }
-  if (!me) return;
+  if (!me) return false;
   const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
   const rows = fresh.slice(0, 60).map(r => '<tr><td>' + esc(r[0]) + '</td><td><b>' + esc(r[1]) + '</b></td><td>' + esc(r[2]) + '</td></tr>').join('');
   const html = '<div dir="rtl" style="font-family:Arial,sans-serif">'
     + (fresh.length ? '<p>נכנסו <b>' + fresh.length + '</b> חשבוניות חדשות למערכת:</p><table cellpadding="4" style="border-collapse:collapse">' + rows + '</table>' + (fresh.length > 60 ? '<p>ועוד ' + (fresh.length - 60) + '…</p>' : '') : '')
     + late.map(x => '<p>⚠️ <b>לא הגיעה חשבונית של ' + esc(x[0]) + '</b>. היא מגיעה בערך כל ' + x[1].every + ' ימים, האחרונה הגיעה ב-' + dmy(x[1].last) + ' והבאה הייתה צפויה בסביבות ' + dmy(x[1].next) + '. כדאי לבדוק באתר של ' + esc(x[0]) + ' או בתיבת הדואר.</p>').join('')
+    + (bare.length ? '<p>📎 <b>' + bare.length + '</b> חשבונות הגיעו בלי קובץ, ולכן לא נכנסו למערכת. פותחים את המייל, שומרים את החשבונית כ-PDF ומעלים במערכת דרך "העלאת PDF ידנית". אם הקובץ נשמט, אפשר להעביר את המייל שוב עם הקובץ.</p><table cellpadding="4" style="border-collapse:collapse">'
+      + bare.slice(0, 100).map(x => '<tr><td>' + esc(x.date) + '</td><td><b>' + esc(x.name) + '</b><br>' + esc(x.subject) + '</td><td>' + (x.lost ? 'הקובץ נשמט בהעברה' : 'רק קישור') + '</td><td><a href="' + esc(x.link) + '">פתיחת המייל</a></td></tr>').join('') + '</table>' + (bare.length > 100 ? '<p>ועוד ' + (bare.length - 100) + '…</p>' : '') : '')
     + (failed ? '<p>⚠️ ' + failed + ' קבצים לא נכנסו. הפרטים ביומן הביצוע של הסקריפט.</p>' : '')
     + (stop ? '<p>⚠️ ' + esc(stop) + '</p>' : '')
     + (more ? '<p>יש עוד מיילים ישנים: הסקריפט ממשיך לבד.</p>' : '')
     + (SITE_ ? '<p><a href="' + SITE_ + '#/invoices">פתיחת החשבוניות במערכת</a> · כדאי להריץ שם 🔎 מיון חכם.</p>' : '')
     + '</div>';
-  MailApp.sendEmail({ to: me, subject: stop ? 'MOR ELECTRIC: משיכת החשבוניות נעצרה' : late.length && !fresh.length ? 'MOR ELECTRIC: חסרה חשבונית של ' + late.map(x => x[0]).join(', ') : 'MOR ELECTRIC: ' + fresh.length + ' חשבוניות חדשות' + (late.length ? ' · חסרה חשבונית של ' + late.map(x => x[0]).join(', ') : ''), htmlBody: html, name: 'MOR ELECTRIC' });
+  MailApp.sendEmail({ to: me, subject: stop ? 'MOR ELECTRIC: משיכת החשבוניות נעצרה' : late.length && !fresh.length ? 'MOR ELECTRIC: חסרה חשבונית של ' + late.map(x => x[0]).join(', ') : 'MOR ELECTRIC: ' + fresh.length + ' חשבוניות חדשות' + (late.length ? ' · חסרה חשבונית של ' + late.map(x => x[0]).join(', ') : '') + (bare.length ? ' · ' + bare.length + ' חשבונות בלי קובץ' : ''), htmlBody: html, name: 'MOR ELECTRIC' });
+  return true;
 }
 
 // בדיקה: אילו מיילים של ארנונה ומים יש בתיבה מ-FROM_, האם יש בהם PDF, ואם לא, האם יש בהם קישור. לא משנה כלום.
