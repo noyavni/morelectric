@@ -21,9 +21,9 @@ export function billsOf(rules, list = []) {
 // Something from the same business close to the email's date may be this very bill, uploaded by hand.
 const near = (b, list) => list.find(x => norm(x.supplier) === norm(b.name) && [x.date, x.emailDate].some(d => d && b.date && Math.abs(Date.parse(d) - Date.parse(b.date)) <= 10 * 864e5));
 
-export default function Bills({ rules, list, setRules, reload, show }) {
+export default function Bills({ rules, list, setRules, reload, show, openFolder }) {
   const toast = useToast(), fileRef = useRef(), target = useRef(null);
-  const [busy, setBusy] = useState(''), [who, setWho] = useState(''), [old, setOld] = useState(false);
+  const [busy, setBusy] = useState(''), [who, setWho] = useState(''), [old, setOld] = useState(false), [filed, setFiled] = useState('');
   const all = billsOf(rules, list), open = all.filter(b => b.state === 'open'), closed = all.filter(b => b.state !== 'open');
   const count = open.reduce((m, b) => m.set(b.name, (m.get(b.name) || 0) + 1), new Map());
   const names = [...count].sort((a, b) => b[1] - a[1]), pick = count.has(who) ? who : '';
@@ -40,16 +40,18 @@ export default function Bills({ rules, list, setRules, reload, show }) {
     setBusy(b.key);
     try {
       let r = {}; try { r = await readInvoicePdf(f); } catch { /* the email's date is used */ }
-      await store.uploadInvoice(f, { date: r.date || b.date || today(), dateChecked: !!r.date, amount: r.amount, supplier: b.name });
-      try { await mark(b, 'done'); toast(`החשבונית של ${b.name} נכנסה למערכת`); }
+      const inv = await store.uploadInvoice(f, { date: r.date || b.date || today(), dateChecked: !!r.date, amount: r.amount, supplier: b.name });
+      // filed under this name for good: the smart sort does not rename it or move it to another tab
+      try { await store.saveInvoice({ id: inv.id, supplier: b.name, kind: 'expense', manual: true, dateChecked: true }); await mark(b, 'done'); }
       catch { toast('החשבונית נכנסה, אבל הסימון נכשל. לחצו "טופל".'); }
-      reload();
+      setFiled(b.name); await reload();
     } catch (x) { toast(x.message || 'ההעלאה נכשלה'); }
     setBusy('');
   };
   return <section className="bills">
     <p className="muted small kind-note">חשבונות שהגיעו למייל בלי קובץ, ולכן לא נכנסו לבד. פותחים את המייל, שומרים את החשבונית כ-PDF ומעלים אותה כאן. אחרי ההעלאה היא נכנסת להוצאות ויורדת מהרשימה.</p>
     <input ref={fileRef} type="file" accept="application/pdf,.pdf" className="sr-only" aria-label="קובץ החשבונית" tabIndex={-1} onChange={upload} />
+    {filed && <p className="bill-filed" role="status"><span>✓ החשבונית עברה להוצאות, לתיקייה <b>{filed}</b></span><button onClick={() => openFolder(filed)}>פתיחת התיקייה</button></p>}
     {names.length > 1 && <div className="chips" role="radiogroup" aria-label="ספק">
       <button role="radio" aria-checked={!pick} className={pick ? '' : 'on'} onClick={() => setWho('')}>כולם ({open.length})</button>
       {names.map(([n, c]) => <button key={n} role="radio" aria-checked={pick === n} className={pick === n ? 'on' : ''} onClick={() => setWho(n)}>{n} ({c})</button>)}

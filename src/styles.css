@@ -569,3 +569,4 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .kind-tabs{display:grid;grid-template-columns:1fr 1fr}.kind-tabs button{white-space:nowrap}.bill-n{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--copper);color:#fff;font-size:13px}
 .bill{padding:12px 14px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}.bill h3,.bill p{margin:0}.bill p{margin-top:2px;overflow-wrap:anywhere}.bill .row-gap{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}.bill .row-gap>*{margin:0;width:100%;justify-content:center;text-align:center}
 .bill-old{display:grid;flex:1;min-width:0}
+.bill-filed{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-inline-start:5px solid #2e7d4f;border-radius:16px;background:var(--surface)}

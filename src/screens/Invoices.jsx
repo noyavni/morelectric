@@ -89,6 +89,12 @@ export default function Invoices({ profile, news }) {
     try { await store.setPaid(items, day); toast(day ? (items.length === 1 ? 'סומן כשולם' : `${items.length} חשבוניות סומנו כשולמו`) : 'סומן כלא שולם'); }
     catch (e) { put(x => old.get(x.id)); toast(e.message || 'השמירה נכשלה'); }
   };
+  // jump to a business's folder among the expenses
+  const openFolder = name => {
+    const id = mergeByTaxId(raw.filter(x => invKindOf(x) === 'expense'), rules).idOfName[normName(name)];
+    setKind('expense'); setBy('sender'); setQ(''); setOpen(null); setOpenGroup(id ? `id:${id}` : name);
+    setTimeout(() => document.querySelector('.month-head[aria-expanded="true"]')?.scrollIntoView({ block: 'center' }), 150);
+  };
   const show = async inv => { try { const b = await store.invoiceBlob(inv); setView({ inv, url: URL.createObjectURL(b) }); } catch (x) { toast(x.message); } };
   const closeView = () => { if (view) URL.revokeObjectURL(view.url); setView(null); };
 
@@ -197,7 +203,7 @@ export default function Invoices({ profile, news }) {
               ))}
             </ul>}
           </section>;
-        })() : kind === 'bills' ? <Bills rules={rules} list={raw} setRules={setRules} reload={load} show={show} /> : <>
+        })() : kind === 'bills' ? <Bills rules={rules} list={raw} setRules={setRules} reload={load} show={show} openFolder={openFolder} /> : <>
         {kind === 'other' && <div className="kind-note">
           <p className="muted small">הצעות מחיר, תעודות משלוח, הזמנות וחשבונות עסקה. הם לא חשבוניות, ולכן לא נספרים בהכנסות ובהוצאות ולא נשלחים לרואה החשבון.</p>
           {list.length > 0 && <DeleteBtn items={list} label="לא חשבוניות" group onDone={load} />}
