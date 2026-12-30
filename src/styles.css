@@ -611,3 +611,4 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
   .home{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:0 24px;align-items:start}.home .tiles{grid-row:1/span 3}.home>.day-todo{grid-column:2}.home>.next-job,.home>.nj-later,.home>.empty{grid-column:2}
 }
 .day-money b{font-size:clamp(18px,5.8vw,24px);white-space:nowrap}
+.top .strip button.on,.top .strip button.on:hover{background:var(--bg);color:var(--ink)}
