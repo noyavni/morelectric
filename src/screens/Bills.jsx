@@ -12,13 +12,16 @@ const norm = s => String(s || '').trim().toLowerCase();
 export function billsOf(rules, list = []) {
   const files = new Set(list.map(x => norm(x.fileName)).filter(Boolean));
   return Object.entries(rules).filter(([k]) => k.startsWith(KEY)).map(([key, r]) => {
-    const { date = '', subject = '', link = '', file = '', lost = false } = read(r.topic);
+    const { date = '', subject = '', link = '', url = '', file = '', lost = false } = read(r.topic);
     // a dropped file that came in later with another email needs nothing more
     const arrived = !!file && files.has(norm(file));
-    return { key, raw: r, name: r.name || 'ספק לא ידוע', date, subject, lost, link: /^https:\/\/mail\.google\.com\//.test(link) ? link : '', arrived, state: r.kind === 'open' && arrived ? 'done' : r.kind || 'open' };
+    return { key, raw: r, name: r.name || 'ספק לא ידוע', date, subject, lost, url: /^https?:\/\/[^\s"'<>]+$/i.test(url) && hostOf(url) ? url : '', link: /^https:\/\/mail\.google\.com\//.test(link) ? link : '', arrived, state: r.kind === 'open' && arrived ? 'done' : r.kind || 'open' };
   }).sort((a, b) => b.date.localeCompare(a.date));
 }
 // Something from the same business close to the email's date may be this very bill, uploaded by hand.
+// The email itself, through Google's account page: without it a device that is not signed in lands on Google's advertising page.
+const mailUrl = link => `https://accounts.google.com/AccountChooser?continue=${encodeURIComponent(link)}`;
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const near = (b, list) => list.find(x => norm(x.supplier) === norm(b.name) && [x.date, x.emailDate].some(d => d && b.date && Math.abs(Date.parse(d) - Date.parse(b.date)) <= 10 * 864e5));
 
 export default function Bills({ rules, list, setRules, reload, show, openFolder }) {
@@ -49,7 +52,7 @@ export default function Bills({ rules, list, setRules, reload, show, openFolder 
     setBusy('');
   };
   return <section className="bills">
-    <p className="muted small kind-note">חשבונות שהגיעו למייל בלי קובץ. הסקריפט מנסה להוריד לבד את מי שיש לו קישור, וכאן נשאר רק מה שהוא לא הצליח. פותחים את המייל, שומרים את החשבונית כ-PDF ומעלים אותה כאן. אחרי ההעלאה היא נכנסת להוצאות ויורדת מהרשימה.</p>
+    <p className="muted small kind-note">חשבונות שהגיעו למייל בלי קובץ. הסקריפט מנסה להוריד לבד את מי שיש לו קישור, וכאן נשאר רק מה שהוא לא הצליח. פותחים את החשבונית, שומרים אותה כ-PDF ומעלים כאן. אחרי ההעלאה היא נכנסת להוצאות ויורדת מהרשימה.</p>
     <input ref={fileRef} type="file" accept="application/pdf,.pdf" className="sr-only" aria-label="קובץ החשבונית" tabIndex={-1} onChange={upload} />
     {filed && <p className="bill-filed" role="status"><span>✓ החשבונית עברה להוצאות, לתיקייה <b>{filed}</b></span><button onClick={() => openFolder(filed)}>פתיחת התיקייה</button></p>}
     {names.length > 1 && <div className="chips" role="radiogroup" aria-label="ספק">
@@ -61,12 +64,13 @@ export default function Bills({ rules, list, setRules, reload, show, openFolder 
       const dup = near(b, list);
       return <article className="bill" key={b.key}>
         <h3>{b.name}</h3>
-        <p className="muted small">{dmyDay(b.date)} · {b.lost ? 'הקובץ נשמט בהעברה' : 'הגיע רק קישור'}</p>
+        <p className="muted small">{dmyDay(b.date)} · {b.lost ? 'הקובץ נשמט בהעברה' : 'הגיע רק קישור'}{b.url && ` · ${hostOf(b.url)}`}</p>
         {b.subject && <p className="small bill-sub">{b.subject}</p>}
         {dup && <p className="small bill-dup">ייתכן שכבר במערכת: <button className="linklike" onClick={() => show(dup)}>חשבונית מ-{dmyDay(dup.date)}</button></p>}
         <div className="row-gap">
-          {b.link && <a className="btn" href={b.link} target="_blank" rel="noopener noreferrer">פתיחת המייל</a>}
-          <button className="pri" disabled={!!busy} onClick={() => { target.current = b; fileRef.current.click(); }}>{busy === b.key ? 'מעלה…' : 'העלאת PDF'}</button>
+          {b.url ? <a className="btn pri" href={b.url} target="_blank" rel="noopener noreferrer">פתיחת החשבונית</a>
+            : b.link && <a className="btn" href={mailUrl(b.link)} target="_blank" rel="noopener noreferrer">פתיחת המייל</a>}
+          <button className={b.url ? '' : 'pri'} disabled={!!busy} onClick={() => { target.current = b; fileRef.current.click(); }}>{busy === b.key ? 'מעלה…' : 'העלאת PDF'}</button>
           <button className="ghost" disabled={!!busy} onClick={() => set(b, 'done', 'סומן כטופל')}>טופל</button>
           <button className="ghost" disabled={!!busy} onClick={() => set(b, 'skip', 'הוסר מהרשימה')}>לא רלוונטי</button>
         </div>

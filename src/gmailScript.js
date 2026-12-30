@@ -170,6 +170,16 @@ function linkOf_(m) {
   for (const r of LINKS_) { const f = s.match(r); if (f) return f[0]; }
   return '';
 }
+// הקישור שייפתח מהלשונית "לטיפול": החשבונית עצמה, ואם הספק לא ברשימה, הכפתור במייל שכתוב עליו חשבונית, צפייה או הורדה
+function pageOf_(m) {
+  const known = linkOf_(m); if (known) return known;
+  const re = /<a\\b[^>]*href=["'](https?:[^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi, s = m.getBody() || '';
+  for (let k; (k = re.exec(s));) {
+    const text = k[2].replace(/<[^>]*>/g, ' ');
+    if (/חשבונית|חשבון|שובר|לצפי|להורדה|הורדת|invoice/i.test(text) && !/הסר|תנאי|פרטיות|unsubscribe/i.test(text)) return k[1].replace(/&amp;/g, '&');
+  }
+  return '';
+}
 function host_(u) { return ((u.match(/^https?:\\/\\/([^\\/?#:]+)/i) || [])[1] || '').toLowerCase(); }
 function site_(u) { const p = host_(u).split('.'); return p.slice(/^(co|org|gov|net|muni)$/.test(p[p.length - 2]) ? -3 : -2).join('.'); }
 function abs_(u, base) {
@@ -250,9 +260,9 @@ function checkLinks() {
 // חשבונות שהגיעו בלי קובץ PDF ועוד לא נשלחה עליהם התראה. רק קורא: לא פותח קישורים ולא משנה כלום.
 function told_(k) { return (PropertiesService.getScriptProperties().getProperty(k || 'nofile') || '').split(',').filter(String); }
 function tell_(k, l) { PropertiesService.getScriptProperties().setProperty(k, told_(k).concat(l.map(x => x.id)).slice(-500).join(',')); }
-// הרשימה עוברת למערכת: חשבוניות > לטיפול. רק שם העסק, תאריך, נושא וקישור למייל.
+// הרשימה עוברת למערכת: חשבוניות > לטיפול. רק שם העסק, תאריך, נושא, קישור למייל וקישור לחשבונית.
 function sendBills_(l) {
-  const res = UrlFetchApp.fetch(URL_, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify({ token: TOKEN_, bills: l.map(x => ({ id: x.id, date: x.day, name: x.name, subject: x.subject, lost: x.lost, file: x.file, link: x.link })) }) });
+  const res = UrlFetchApp.fetch(URL_, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify({ token: TOKEN_, bills: l.map(x => ({ id: x.id, date: x.day, name: x.name, subject: x.subject, lost: x.lost, file: x.file, link: x.link, url: x.page })) }) });
   let b = {}; try { b = JSON.parse(res.getContentText() || '{}'); } catch (e) {}
   if (b.bills >= 0) { const fresh = l.filter(x => !x.inApp); tell_('billsent', fresh); if (fresh.length) console.log('עברו למערכת, ללשונית "לטיפול": ' + fresh.length); return b.closed; }
   console.log('הרשימה של החשבונות בלי קובץ לא עברה למערכת: צריך לעדכן את הפונקציה invoices-import ב-Supabase. הריצה הבאה תנסה שוב.');
@@ -280,7 +290,7 @@ function noFile_(until, all) {
       if (file && GmailApp.search('has:attachment filename:"' + file.replace(/"/g, '') + '"', 0, 1).length) continue; // הקובץ הגיע במייל אחר
       const url = file ? '' : linkOf_(m);
       if (!file && !url && !/https?:/.test(body)) continue;
-      out.push({ id: id, url: url, done: !!linked[id], tryIt: !!url && !linked[id] && !(tries[id] >= 9), tries: tries[id] || 0, from: from, at: m.getDate().toISOString(), when: m.getDate(), mailed: !!mailed[id], inApp: !!inApp[id], file: file, day: Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'yyyy-MM-dd'), date: Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'dd/MM/yyyy'), name: name, subject: subject.replace(/^((Fwd|FW|RE): ?)+/i, ''), lost: !!file, link: t.getPermalink() });
+      out.push({ id: id, url: url, page: file ? '' : pageOf_(m), done: !!linked[id], tryIt: !!url && !linked[id] && !(tries[id] >= 9), tries: tries[id] || 0, from: from, at: m.getDate().toISOString(), when: m.getDate(), mailed: !!mailed[id], inApp: !!inApp[id], file: file, day: Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'yyyy-MM-dd'), date: Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'dd/MM/yyyy'), name: name, subject: subject.replace(/^((Fwd|FW|RE): ?)+/i, ''), lost: !!file, link: t.getPermalink() });
     }
     if (threads.length < 50) break;
   }

@@ -5,7 +5,7 @@
 // which the app shows inside the script it gives the owner.
 //
 // POST JSON { token, messageId, index, from, fromName, subject, date, fileName, data (base64 PDF) }
-// or { token, bills: [{ id, date, name, subject, lost, file, link }] } -> { bills: n, closed: [id] }: bills that came without a file.
+// or { token, bills: [{ id, date, name, subject, lost, file, link, url }] } -> { bills: n, closed: [id] }: bills that came without a file.
 //   -> { saved: true, supplier } | { duplicate: true } | { error }
 // The same attachment (messageId + index) is never saved twice, so the script can safely run again over old mail.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -48,14 +48,23 @@ Deno.serve(async req => {
   // a row that exists is left alone, so what the owner already handled stays handled.
   if (Array.isArray(m.bills)) {
     const text = (v: unknown, n: number) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
+    // the invoice's own page, opened from the list
+    const webUrl = (v: unknown) => (/^https?:\/\/[^\s"'<>]+$/i.test(String(v || '')) ? String(v).slice(0, 1500) : '');
     const rows = m.bills.slice(0, 200).filter((b: any) => /^[\w-]{1,80}$/.test(String(b?.id || ''))).map((b: any) => ({
       owner: owner.id, key: `bill:${b.id}`, name: text(b.name, 80), kind: 'open',
       topic: JSON.stringify({ date: /^\d{4}-\d\d-\d\d$/.test(String(b.date)) ? b.date : '', subject: text(b.subject, 160), lost: !!b.lost, file: text(b.file, 120),
-        link: /^https:\/\/mail\.google\.com\//.test(String(b.link)) ? String(b.link).slice(0, 400) : '' }),
+        link: /^https:\/\/mail\.google\.com\//.test(String(b.link)) ? String(b.link).slice(0, 400) : '', ...(webUrl(b.url) ? { url: webUrl(b.url) } : {}) }),
     }));
     if (rows.length) {
       const { error } = await db.from('supplier_rules').upsert(rows, { onConflict: 'owner,key', ignoreDuplicates: true });
       if (error) return json({ error: error.message }, 500);
+      // rows listed before the page's address was kept: it is added to those still open, and nothing else in them changes
+      const url = new Map(m.bills.map((b: any) => [`bill:${b?.id}`, webUrl(b?.url)]));
+      const { data: open } = await db.from('supplier_rules').select('key,topic').eq('owner', owner.id).in('key', rows.map((r: any) => r.key)).eq('kind', 'open');
+      for (const r of open || []) {
+        let t: any; try { t = JSON.parse(r.topic) || {}; } catch { t = {}; }
+        if (url.get(r.key) && t.url !== url.get(r.key)) await db.from('supplier_rules').update({ topic: JSON.stringify({ ...t, url: url.get(r.key) }) }).eq('owner', owner.id).eq('key', r.key).eq('kind', 'open');
+      }
     }
     // closed: bills the owner already handled in the app. The script does not download those.
     const { data: gone } = await db.from('supplier_rules').select('key').eq('owner', owner.id).like('key', 'bill:%').in('kind', ['done', 'skip']);

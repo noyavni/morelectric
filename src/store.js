@@ -484,7 +484,7 @@ export async function listInvoices() {
       fresh.slice(0, 2).forEach(x => { x.receivedAt = new Date(now + 1000).toISOString(); });  // two of them show as new
       local.supplierRules = { ...(local.supplierRules || {}), 'invoices:seen': { name: new Date(now).toISOString() },
         ...Object.fromEntries([['מעיינות השרון', 8, 'חשבון המים שלך ממתין'], ['ארנונה', 20, 'החשבון שלך מהמועצה ממתין'], ["סלקום אנרג'י", 12, 'פירוט חשבון חשמל'], ["סלקום אנרג'י", 43, 'פירוט חשבון חשמל'], ['סלקום', 16, 'חשבונית לתקופה', 'bill-demo.pdf']]
-          .map(([name, ago, subject, file], i) => [`bill:demo${i}`, { name, kind: 'open', topic: JSON.stringify({ date: addDays(today(), -ago), subject, lost: !!file, file: file || '', link: 'https://mail.google.com/mail/' }) }])) };
+          .map(([name, ago, subject, file], i) => [`bill:demo${i}`, { name, kind: 'open', topic: JSON.stringify({ date: addDays(today(), -ago), subject, lost: !!file, file: file || '', link: 'https://mail.google.com/mail/', ...(file ? {} : { url: `https://example.com/bill/${i}` }) }) }])) };
       local.invoices = [...(local.invoices || []).filter(x => x.source === 'upload'), ...fresh]; local.invoicesSeeded = 3; delete local.prices; saveLocal();
     })());
     return (local.invoices || []).slice();
