@@ -49,13 +49,65 @@ export default function Invoices({ profile, news, sub, files, onFiles }) {
       for (const inv of todo) {
         try {
           const r = await readInvoicePdf(await store.invoiceBlob(inv), dateBounds(inv));
-          await store.saveInvoice({ id: inv.id, date: r.date || fallbackDay(inv), dateChecked: true, ...(inv.amount == null && r.amount ? { amount: r.amount } : {}), ...(({ byLogo, ...f }) => f)(smartFields(inv, r, profile, rulesRef.current, raw)) });
+          await store.saveInvoice({ id: inv.id, date: r.date || fallbackDay(inv), dateChecked: true, ...(inv.amount == null && r.amount && !r.foreign ? { amount: r.amount } : {}), ...(({ byLogo, ...f }) => f)(smartFields(inv, r, profile, rulesRef.current, raw)) });
         } catch { await store.saveInvoice({ id: inv.id, dateChecked: true }).catch(() => {}); }
       }
       if (!off) load();
     })();
     return () => { off = true; };
   }, [raw?.filter(x => !x.manual && (!x.dateChecked || x.date > soon())).length]); // eslint-disable-line
+
+  // Once for every expense: the amount is read again from its file, as the final total including VAT. What was read is remembered,
+  // so an amount the owner corrects by hand afterwards stays.
+  const [fixed, setFixed] = useState('');
+  const checked = raw?.filter(x => invKindOf(x) === 'expense' && x.dateChecked && !(rules[AMOUNTS_KEY]?.topic || '').includes(x.id.slice(0, 8))).length || 0;
+  const working = useRef(false);
+  useEffect(() => {
+    if (!checked || working.current) return;
+    working.current = true;
+    (async () => {
+      const done = new Set((rules[AMOUNTS_KEY]?.topic || '').split(',').filter(Boolean)), paidBy = [];
+      const todo = raw.filter(x => invKindOf(x) === 'expense' && x.dateChecked && !done.has(x.id.slice(0, 8)));
+      const now = new Map(raw.map(x => [x.id, x])), remember = () => store.saveSupplierRules([AMOUNTS_KEY], { name: '', topic: [...done].join(','), kind: '' });
+      let n = 0, i = 0;
+      const one = async () => {
+        while (i < todo.length) {
+          const x = todo[i++]; setFixed(`בודק סכומים: ${i} מתוך ${todo.length}`);
+          try {
+            const r = await readInvoicePdf(await store.invoiceBlob(x)), upd = {};
+            const bad = x.amount == null || !(x.amount > 0);
+            if (r.foreign) { if (x.amount != null) upd.amount = null; }
+            else if (r.amount && (r.amountSure || bad) && Math.abs(r.amount - (x.amount || 0)) > 0.009) upd.amount = r.amount;
+            if (x.kind === 'expense' && notInvoice(docText(x))) upd.kind = 'other';
+            if (Object.keys(upd).length) { await store.saveInvoice({ id: x.id, ...upd }); now.set(x.id, { ...x, ...upd }); setList(l => l.map(y => (y.id === x.id ? { ...y, ...upd } : y))); n++; }
+            if (isReceipt(x)) paidBy.push([{ ...x, ...upd }, r]);
+            done.add(x.id.slice(0, 8));
+          } catch { /* not read now: tried again next time */ }
+        }
+      };
+      try {
+        await Promise.all([one(), one(), one()]);
+        for (const [x, r] of paidBy) await settle(x, r, now);
+        if (done.size) { await remember(); setRules(r => ({ ...r, [AMOUNTS_KEY]: { topic: [...done].join(',') } })); }
+        if (n) toast(n === 1 ? 'סכום אחד תוקן לסכום הסופי כולל מע"מ' : `${n} סכומים תוקנו לסכום הסופי כולל מע"מ`);
+      } catch (e) { toast(e.message || 'תיקון הסכומים לא הושלם'); }
+      setFixed('');
+    })();
+  }, [checked]); // eslint-disable-line
+  // A receipt that lists the invoices it pays, and covers all of them: they are marked as paid on its day.
+  async function settle(x, r, now) {
+    const items = [...now.values()].filter(y => y.id !== x.id && !isReceipt(y) && r.names?.includes(docNo(y))), one = new Map(items.map(y => [docNo(y), y]));
+    if (!items.length || items.some(y => y.amount == null) || !(x.amount >= owed([...one.values()]) - 1)) return;
+    const open = items.filter(y => !y.paidAt); if (!open.length) return;
+    await store.setPaid(open, x.date); open.forEach(y => now.set(y.id, { ...y, paidAt: x.date }));
+    setList(l => l.map(y => (open.some(o => o.id === y.id) ? { ...y, paidAt: x.date } : y)));
+  }
+
+  // an amount the owner set stays: the file is not read again for it
+  async function keep(x) {
+    const l = (rules[AMOUNTS_KEY]?.topic || '').split(',').filter(Boolean), k = x?.id.slice(0, 8); if (!k || l.includes(k)) return;
+    const topic = [...l, k].join(','); setRules(r => ({ ...r, [AMOUNTS_KEY]: { topic } })); await store.saveSupplierRules([AMOUNTS_KEY], { name: '', topic, kind: '' }).catch(() => {});
+  }
 
   // PDFs picked from the + button arrive here
   const ready = !!raw;
@@ -94,7 +146,7 @@ export default function Invoices({ profile, news, sub, files, onFiles }) {
     for (const f of files) {
       let r = {}; try { r = await readInvoicePdf(f); } catch { /* today's date, and the file's name */ }
       try {
-        const inv = await store.uploadInvoice(f, { date: r.date || today(), dateChecked: !!r.date, amount: r.amount, supplier: f.name.replace(/\.pdf$/i, '') });
+        const inv = await store.uploadInvoice(f, { date: r.date || today(), dateChecked: !!r.date, amount: r.foreign ? null : r.amount, supplier: f.name.replace(/\.pdf$/i, '') });
         into.push(inv.supplier);
         // filed at once under the business named in the document, among the expenses (the owner's own invoices: income)
         const got = filedAs({ ...inv, supplier: '' }, r); if (!got.supplier && !got.kind) continue;
@@ -110,7 +162,8 @@ export default function Invoices({ profile, news, sub, files, onFiles }) {
     setBusy(''); await load(); if (!into.length) return;
     toast(into.length === 1 ? `החשבונית נוספה, לתיקייה ${into[0]}` : `${into.length} חשבוניות נוספו, כל אחת לתיקייה של העסק`);
   }
-  const follow = followed(raw, rules), followIds = new Set(follow.items.map(x => x.id));
+  const follow = followed(raw, rules), followIds = new Set(follow.items.map(x => x.id)), skip = notCounted(raw, rules);
+  const sumOf = l => l.reduce((t, x) => t + (skip[x.id] ? 0 : invKindOf(x) === 'expense' ? owedOf(x) : x.amount || 0), 0);
   const choose = async name => { try { await store.saveSupplierRules([BALANCE_KEY], { name, topic: '', kind: '' }); setRules(r => ({ ...r, [BALANCE_KEY]: { name } })); } catch (e) { toast(e.message || 'השמירה נכשלה'); } };
   // paid / not paid: shown at once, and put back if saving failed
   const pay = async (items, day) => {
@@ -143,7 +196,7 @@ export default function Invoices({ profile, news, sub, files, onFiles }) {
       }
       files[`${folder}/רשימה.csv`] = new TextEncoder().encode('﻿' + rows.join('\n'));
       const zip = new File([zipSync(files, { level: 0 })], `${kind === 'income' ? 'הכנסות' : 'חשבוניות'}-${m}.zip`, { type: 'application/zip' });
-      const total = items.reduce((t, x) => t + (x.amount || 0), 0);
+      const total = sumOf(items);
       const text = `${kind === 'income' ? 'הכנסות (חשבונית ירוקה)' : 'חשבוניות'} ${monthName(m)}: ${items.length} קבצים${total ? `, סה״כ ${money(total)}` : ''}. ממוספרות לפי תאריך החשבונית.`;
       let shared = false;
       if (navigator.canShare?.({ files: [zip] })) {
@@ -188,6 +241,7 @@ export default function Invoices({ profile, news, sub, files, onFiles }) {
     <>
       <Head n={byMonth(cur).length} />
       <main>
+        {fixed && <p className="muted small" role="status">{fixed}</p>}
         <NewInvoices news={{ ...news, items: news.items.map(x => raw.find(y => y.id === x.id)).filter(Boolean) }} onOpen={show} />
         {wa && <div className="due"><span>הקובץ ירד למכשיר. פותחים וואטסאפ ומצרפים אותו:</span><a className="btn pri" href={wa} target="_blank" rel="noopener" onClick={() => setWa('')}>פתיחת וואטסאפ</a></div>}
         {dueOpen && <div className="due">
@@ -218,7 +272,7 @@ export default function Invoices({ profile, news, sub, files, onFiles }) {
         </div>}
         {q.trim() ? (() => {
           const hits = searchInvoices(raw, q, rules);
-          const total = hits.reduce((t, x) => t + (invKindOf(x) === 'expense' ? x.amount || 0 : 0), 0);
+          const total = hits.reduce((t, x) => t + (invKindOf(x) === 'expense' && !skip[x.id] ? owedOf(x) : 0), 0);
           return <section className="month search-res">
             <p className="muted small" style={{ margin: '8px 0' }} aria-live="polite">{hits.length ? `${hits.length === 1 ? 'נמצאה חשבונית אחת' : `נמצאו ${hits.length} חשבוניות`}${total ? ` · הוצאות ${money(total)}` : ''}` : 'לא נמצא. אפשר לחפש לפי שם העסק, סכום (למשל 350), תאריך (למשל 03.2026), ח.פ או נושא.'}</p>
             {hits.length > 0 && <ul className="inv-list">
@@ -265,7 +319,7 @@ export default function Invoices({ profile, news, sub, files, onFiles }) {
           list.forEach(x => { const id = idOf(x); if (id && !nameOf[id]) nameOf[id] = ruleFor({ taxId: id }, rules)?.name || x.supplier; });
           const key = x => by === 'sender' ? (idOf(x) ? `id:${idOf(x)}` : (x.supplier || x.fileName || 'לא ידוע')) : invTopicOf(x);
           const groups = [...list.reduce((m, x) => m.set(key(x), [...(m.get(key(x)) || []), x]), new Map())]
-            .map(([k, items]) => ({ k, items: items.slice().sort((a, b) => by === 'sender' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)), total: items.reduce((t, x) => t + (x.amount || 0), 0) }))
+            .map(([k, items]) => ({ k, items: items.slice().sort((a, b) => by === 'sender' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)), total: sumOf(items) }))
             .sort((a, b) => by === 'sender' ? folderName(a, nameOf).localeCompare(folderName(b, nameOf), 'he') : b.items.length - a.items.length || a.k.localeCompare(b.k));
           return <>
             {by === 'sender' && groups.length > 0 && <div className="row-gap folders-bar">
@@ -276,13 +330,18 @@ export default function Invoices({ profile, news, sub, files, onFiles }) {
             const isOpen = openGroup === g.k, isId = g.k.startsWith('id:');
             const title = by === 'topic' ? `${invTopic(g.k)[2]} ${invTopic(g.k)[1]}` : folderName(g, nameOf);
             const gRule = by === 'sender' ? ruleFor(g.items[0], rules) : null;
+            // what is still owed to this business, or due back from it
+            const mine = g.items.some(x => followIds.has(x.id)), debt = by === 'sender' && kind === 'expense' && (mine || !NO_DEBT.includes(gRule?.topic || invTopicOf(g.items[g.items.length - 1])));
+            const canPay = x => followIds.has(x.id) || (debt && !skip[x.id] && !onSpot(x)), due = debt ? g.items.filter(x => canPay(x) && !x.paidAt) : [], left = owed(due);
             return (
               <section className="month" key={g.k}>
                 <button className="month-head ghost" onClick={() => setOpenGroup(isOpen ? null : g.k)} aria-expanded={isOpen}>
-                  <span>{by === 'sender' && <svg className="fico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6l2 2h7.4A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z"/></svg>}<b>{title}</b>{isId && <span className="muted small"> ח.פ {g.k.slice(3)}</span>}{gRule?.topic && <span className="muted small"> · {invTopic(gRule.topic)[2]}</span>} <span className="muted">· {g.items.length === 1 ? 'קובץ אחד' : `${g.items.length} קבצים`}{g.total ? ` · ${money(g.total)}` : ''}{(() => { const u = g.items.reduce((a, x) => ({ kwh: (a.kwh || 0) + (x.usage?.kwh || 0), m3: (a.m3 || 0) + (x.usage?.m3 || 0) }), {}); return u.kwh || u.m3 ? ` · ${usageText(u)}` : ''; })()}</span></span>
+                  <span>{by === 'sender' && <svg className="fico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6l2 2h7.4A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z"/></svg>}<b>{title}</b>{isId && <span className="muted small"> ח.פ {g.k.slice(3)}</span>}{gRule?.topic && <span className="muted small"> · {invTopic(gRule.topic)[2]}</span>} <span className="muted">· {g.items.length === 1 ? 'קובץ אחד' : `${g.items.length} קבצים`}{g.total ? ` · ${money(g.total)}` : ''}{(() => { const u = g.items.reduce((a, x) => ({ kwh: (a.kwh || 0) + (x.usage?.kwh || 0), m3: (a.m3 || 0) + (x.usage?.m3 || 0) }), {}); return u.kwh || u.m3 ? ` · ${usageText(u)}` : ''; })()}</span>{debt && Math.abs(left) > 0.009 && <span className={`owe-tag${left < 0 ? ' back' : ''}`}>{left < 0 ? 'לזיכוי' : 'יתרת חוב'} {money(Math.abs(left))}</span>}</span>
                   <span className="muted small">{shortDate(g.items[0].date)}</span>
                 </button>
                 {isOpen && <>
+                  {debt && <div className={`owe${left < 0 ? ' back' : ''}`}><span>{left < 0 ? 'לזיכוי' : 'יתרת חוב'}<small className="muted">כולל מע"מ{due.some(x => x.amount == null) ? ` · ${due.filter(x => x.amount == null).length} בלי סכום` : ''}</small></span><b>{money(Math.abs(left))}</b>
+                    {due.length > 0 && <button className="small" onClick={() => pay(due, today())}>סימון הכול כשולם</button>}</div>}
                   {by === 'sender' && <SupplierRule title={title} items={g.items} rule={gRule} onDone={load} />}
                   {by === 'sender' && <RenameSender name={title} items={g.items} onDone={load} />}
                   <ul className="inv-list">
@@ -291,9 +350,9 @@ export default function Invoices({ profile, news, sub, files, onFiles }) {
                         <span className="no" aria-hidden="true">{by === 'sender' ? String(g.items.indexOf(x) + 1).padStart(2, '0') : '📄'}</span>
                         <button className="ghost inv-main" onClick={() => show(x)}>
                           <b>{by === 'sender' ? `${shortDate(x.date)} · ${x.subject || x.fileName}` : (x.supplier || x.fileName)}</b>
-                          <span className="muted small">{shortDate(x.date)}{x.amount != null ? ` · ${money(x.amount)}` : ''}{x.usage ? ` · ${usageText(x.usage)}` : ''}{by === 'topic' && x.subject ? ` · ${x.subject}` : ''}</span>
+                          <span className="muted small">{shortDate(x.date)}{x.amount != null ? ` · ${money(x.amount)}` : ''}{x.usage ? ` · ${usageText(x.usage)}` : ''}{skip[x.id] ? ` · ${skip[x.id]}` : ''}{by === 'topic' && x.subject ? ` · ${x.subject}` : ''}</span>
                         </button>
-                        {followIds.has(x.id) && <PaidBtn inv={x} pay={pay} />}
+                        {canPay(x) && <PaidBtn inv={x} pay={pay} />}
                         <button className="ghost" onClick={() => setEdit(x)} aria-label={`עריכת ${x.supplier || x.fileName}`}>✎</button>
                         <DeleteBtn items={[x]} label={x.subject || x.supplier || x.fileName} onDone={load} />
                       </li>
@@ -309,7 +368,7 @@ export default function Invoices({ profile, news, sub, files, onFiles }) {
         })()}
         {!months.length && kind === 'expense' && <div className="empty">עוד אין חשבוניות. ברגע שיגיע מייל עם חשבונית, היא תופיע כאן.</div>}
         {by === 'month' && months.map(m => {
-          const items = byMonth(m), total = items.reduce((t, x) => t + (x.amount || 0), 0), isOpen = open === m || (open === null && m === months[0]);
+          const items = byMonth(m), total = sumOf(items), isOpen = open === m || (open === null && m === months[0]);
           const wasSent = sent.includes(m);
           return (
             <section className="month" key={m}>
@@ -350,7 +409,7 @@ export default function Invoices({ profile, news, sub, files, onFiles }) {
           <div className="row-gap">{followIds.has(view.inv.id) && <PaidBtn inv={raw.find(x => x.id === view.inv.id) || view.inv} pay={pay} />}<a className="btn" href={view.url} download={view.inv.fileName || 'invoice.pdf'}>הורדה</a><button className="ghost" onClick={closeView}>סגירה</button></div>
         </>}
       </Sheet>
-      <EditInvoice inv={edit} all={raw} onClose={() => setEdit(null)} onDone={load} />
+      <EditInvoice inv={edit} all={raw} onClose={() => setEdit(null)} onDone={async () => { await keep(edit); load(); }} />
     </>
   );
 }
@@ -366,7 +425,7 @@ function PaidBtn({ inv, pay, day }) {
 
 // The store whose payments are followed: the one the owner chose, or else the materials supplier with the most invoices.
 // The choice is kept with the supplier list, so it is the same on every device.
-const BALANCE_KEY = 'balance:store';
+const BALANCE_KEY = 'balance:store', AMOUNTS_KEY = 'amounts:v2';
 export function followed(list, rules) {
   const names = folderNamesOf(list, rules), n = {}, mat = {};
   list.forEach(x => { if (invKindOf(x) !== 'expense') return; const k = names[x.id]; n[k] = (n[k] || 0) + 1; if (invTopicOf(x) === 'materials') mat[k] = (mat[k] || 0) + 1; });
@@ -384,6 +443,21 @@ const docNo = x => docText(x).match(/(?<![A-Z0-9])[A-Z]{2}\d{8,}(?!\d)/)?.[0] ||
 const isReceipt = x => /קבלה|receipt/i.test(docText(x)) && !/חשבונית|חש\.|invoice/i.test(docText(x));
 // A credit note is taken off what is owed.
 export const isCredit = x => /זיכוי|credit note/i.test(`${x.subject || ''} ${x.fileName || ''}`);
+// What is counted in the totals of the expenses, and why a file is not: the same document that arrived twice, or a receipt for an invoice that is counted.
+export function notCounted(list, rules) {
+  const names = folderNamesOf(list, rules), exp = list.filter(x => invKindOf(x) === 'expense'), out = {}, seen = new Set();
+  const billed = new Set(exp.filter(x => !isReceipt(x)).map(x => names[x.id]));
+  for (const x of exp.slice().sort((a, b) => !!b.paidAt - !!a.paidAt)) {
+    const no = docNo(x), k = `${names[x.id]}|${no || `${x.date}|${x.amount}|${x.fileName}`}`;
+    if (isReceipt(x) && billed.has(names[x.id])) out[x.id] = 'קבלה על תשלום, לא נספרת';
+    else if ((no || (x.amount && x.fileName)) && seen.has(k)) out[x.id] = 'עותק נוסף, לא נספר';
+    else seen.add(k);
+  }
+  return out;
+}
+// Bills charged by a standing order are not a debt to follow; an invoice that is also a receipt was paid on the spot.
+const NO_DEBT = ['utilities', 'phone', 'insurance', 'software', 'bank', 'tax'];
+const onSpot = x => /קבלה|receipt/i.test(docText(x));
 const owedOf = x => (isCredit(x) ? -Math.abs(x.amount || 0) : x.amount || 0);
 export const owedSum = xs => owed(xs);
 const owed = xs => xs.reduce((t, x) => t + owedOf(x), 0);

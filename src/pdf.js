@@ -20,8 +20,8 @@ function toDay(d, m, y) {
 // All dates in the text, in order: 03/11/2026, 3.11.26, 2026-11-03.
 function datesIn(t) {
   const out = [];
-  const re = /(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/g;
-  let m; while ((m = re.exec(t))) { const k = m[1] ? toDay(m[3], m[2], m[1]) : toDay(m[4], m[5], m[6]); if (k) out.push({ k, at: m.index }); }
+  const re = /(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})([./-])(\d{1,2})\5(\d{2,4})/g;
+  let m; while ((m = re.exec(t))) { const k = m[1] ? toDay(m[3], m[2], m[1]) : toDay(m[4], m[6], m[7]); if (k) out.push({ k, at: m.index }); }
   return out;
 }
 // max / min (YYYY-MM-DD): an invoice can't be dated after the email that brought it, nor years before it.
@@ -33,29 +33,85 @@ export function readInvoiceText(text, { max, min } = {}) {
   let date = null, m;
   while (!date && (m = label.exec(t))) { const near = all.find(x => x.at >= m.index && x.at - m.index < 40); if (near) date = near.k; }
   if (!date && all.length) date = all[0].k;
+  const all2 = vatTotal(t); if (all2) return { date, amount: all2, amountSure: true };
   // the total including VAT: a money-shaped number (agorot or thousands commas, under ₪10M) after a total label.
   // "to pay" / "including VAT" wins; a total "before VAT" / "without VAT" / a VAT line is never it; otherwise the largest total.
-  // (a table header "Total" followed by a catalogue number is not a total)
-  const re = /(סה["״]?כ|סך הכל|סך הכול|לתשלום|Total|Amount due|Grand total)([^\d]{0,22})(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+\.\d{1,2}|\d{1,7})(?![\d,.])/gi;
+  // (a table header "Total" followed by a catalogue number is not a total, nor is a date or a customer number)
+  const re = /(סה["״]?כ|סך הכל|סך הכול|לתשלום|Total|Amount due|Grand total)([^\d]{0,22})(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+\.\d{1,2}|\d{1,7})(?![\d,./-])/gi;
   const found = []; let x;
   while ((x = re.exec(t))) {
     const v = Number(x[3].replace(/,/g, '')), mid = x[2];
     if (!(v > 0 && v < 1e7)) continue;
     if (/[A-Za-z]$/.test(mid)) continue;  // GE674605: a catalogue number under the column title, not a total
-    if (/לפני|ללא|בלי|נטו|before|excl|without|net\b|^\s*מע["״]?מ\s*[\d:]|VAT\s*\d/i.test(mid)) continue;
-    found.push({ v, best: /תשלום|כולל|incl|due|grand/i.test(x[1] + mid) });
+    if (/עד\s*:?\s*$|מס['.]|לקוח/.test(mid) || /^\s*(?:מס['.]|לקוח|:|%)/.test(t.slice(re.lastIndex))) continue;
+    if (NOT_FINAL.test(mid)) continue;
+    found.push({ v, best: FINAL.test(x[1] + mid) });
   }
   const pick = found.filter(f => f.best), tot = pick.length ? pick[pick.length - 1] : found.sort((a, b) => b.v - a.v)[0];
   return { date, amount: tot ? tot.v : null, amountSure: !!pick.length };
 }
+const NOT_FINAL = /לפני|ללא|בלי|נטו|before|excl|without|net\b|^\s*מע["״]?מ\s*[\d:]|VAT\s*\d/i, FINAL = /תשלום|כולל|incl|due|grand|paid/i;
+const MONEY = /(?<![\d.,/-])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+\.\d{2})(?![\d,/]|\.\d)/g;
+// The surest total: the document itself holds "before VAT", the VAT, and their sum. The largest such sum is the invoice's total.
+export function vatTotal(t) {
+  const n = [...new Set([...t.matchAll(MONEY)].map(m => Math.round(Number(m[1].replace(/,/g, '')) * 100)))].filter(v => v > 0 && v < 1e9).sort((a, b) => b - a), has = new Set(n);
+  const near = (v, by) => { for (let d = 0; d <= by; d++) { if (has.has(v - d)) return v - d; if (has.has(v + d)) return v + d; } return 0; };
+  for (const T of n) for (const rate of [0.18, 0.17]) {
+    const net = near(Math.round(T / (1 + rate)), 3); if (!net || net === T) continue;
+    const vat = near(T - net, 2); if (vat && Math.abs(vat - net * rate) <= 4) return T / 100;
+  }
+  return 0;
+}
+// The number standing on the same line as a "total" label, wherever the file put it in its text (in Hebrew files it often comes first).
+export function rowTotal(items) {
+  const rows = [];
+  for (const i of items) { if (!i.str.trim()) continue; const y = i.transform[5], x = i.transform[4], r = rows.find(r => Math.abs(r.y - y) < 3); const c = { s: i.str, a: x, b: x + (i.width || 0) }; r ? r.c.push(c) : rows.push({ y, c: [c] }); }
+  const out = [];
+  for (const r of rows) {
+    r.c.sort((p, q) => q.a - p.a);
+    const words = r.c.map(c => c.s).join(' ').replace(/ ?(["״]) ?/g, '$1');
+    if (!/סה["״]?כ|סך הכל|סך הכול|לתשלום|תקבולים|בסך .*יגבה|total|amount due/i.test(words) || (NOT_FINAL.test(words) && !/בסך .*יגבה/.test(words))) continue;
+    const nums = r.c.flatMap(c => [...c.s.matchAll(MONEY)].map(m => Number(m[1].replace(/,/g, '')))).filter(v => v > 0 && v < 1e7);
+    // one number on the line, or the same one twice: a line of a table has several
+    if (new Set(nums).size === 1) out.push({ v: nums[0], best: FINAL.test(words) || /סה["״]?כ חשבונית|סה["״]?כ חשבוניות|תקבולים|בסך .*יגבה/.test(words) });
+  }
+  const best = out.filter(o => o.best), top = l => l.reduce((m, o) => Math.max(m, o.v), 0);
+  return best.length ? { v: top(best), sure: true } : out.length ? { v: top(out), sure: false } : null;
+}
 export async function readInvoicePdf(blob, bounds) {
   const { getDocument } = await pdfjs();
   const doc = await getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
-  let text = '';
-  for (let i = 1; i <= Math.min(doc.numPages, 2); i++) text += ' ' + (await (await doc.getPage(i)).getTextContent()).items.map(x => x.str).join(' ');
+  const pages = []; // the first two pages, and the last ones, where a long invoice has its total
+  for (let i = 1; i <= doc.numPages; i++) if (i <= 2 || i > doc.numPages - 2) pages.push((await (await doc.getPage(i)).getTextContent()).items);
   let logos = [];
   try { logos = await logoPrints(await doc.getPage(1)); } catch { /* no images, or the browser can't draw them */ }
-  return { ...readInvoiceText(text, bounds), logos, text: text.replace(/\s+/g, ' ').trim().slice(0, 6000) };
+  return { ...readPages(pages, bounds), logos };
+}
+// Some bills place every digit separately: digits standing side by side on a line are put back into numbers, from the top of the page down.
+function glued(items) {
+  const one = items.filter(i => /^[\d.,/-]$/.test(i.str)).sort((p, q) => q.transform[5] - p.transform[5] || p.transform[4] - q.transform[4]), out = [];
+  for (const i of one) {
+    const l = out.at(-1), x = i.transform[4], y = i.transform[5], w = i.width || 5;
+    if (l && Math.abs(l.transform[5] - y) < 1) {
+      if (x - l.last < 0.5 && l.str.endsWith(i.str)) continue; // drawn twice, to look bold
+      if (x - l.end < 1.5) { l.str += i.str; l.last = x; l.end = x + w; l.width = l.end - l.transform[4]; continue; }
+    }
+    out.push({ str: i.str, last: x, end: x + w, width: w, transform: [0, 0, 0, 0, x, y] });
+  }
+  return out.filter(o => o.str.length > 3);
+}
+export function readPages(pages, bounds) {
+  const join = l => l.map(p => p.map(x => x.str).join(' ')).join(' '), text = join(pages.slice(0, 2));
+  const all = pages.flatMap((p, i) => p.map(x => ({ ...x, transform: [0, 0, 0, 0, x.transform[4], x.transform[5] - i * 5000] })));
+  const loose = glued(all), whole = `${join(pages)} ${loose.map(x => x.str).join(' ')}`;
+  const r = { ...readInvoiceText(text, bounds), text: text.replace(/\s+/g, ' ').trim().slice(0, 6000) }, v = vatTotal(whole.replace(/\s+/g, ' '));
+  // a total in pounds, euros or dollars is not shekels
+  r.foreign = /[£€$]\s?\d|\d\s?[£€$]/.test(whole) && !/₪|ש["״]ח|ILS|NIS/.test(whole);
+  r.names = [...new Set(whole.match(/(?<![A-Z0-9])[A-Z]{2}\d{8,}(?!\d)/g) || [])]; // document numbers named in it (a receipt lists the invoices it pays)
+  if (loose.length > 3) r.date = readInvoiceText(loose.map(x => x.str).join(' '), bounds).date || r.date;
+  if (v) return { ...r, amount: v, amountSure: true };
+  const row = rowTotal(all.concat(loose));
+  return row && (row.sure || !r.amountSure) ? { ...r, amount: row.v, amountSure: row.sure } : r;
 }
 
 // ---------- Item lines (for comparing invoices) ----------

@@ -379,7 +379,7 @@ export const invTopic = k => INV_TOPICS.find(t => t[0] === k) || INV_TOPICS.at(-
 const INCOME_RE = /greeninvoice|morning\.co|mrng\.|חשבונית ירוקה|מורנינג/i;
 // Not invoices: quotes, orders, delivery notes, transaction accounts (חשבון עסקה, not a tax document).
 // Invoices, tax invoice/receipts, credit invoices and receipts stay.
-const NOT_INVOICE_RE = /הצעת מחיר|הצעות מחיר|quotation|\bquote\b|price offer|תעודת משלוח|delivery note|הזמנת (עבודה|רכש)|purchase order|חשבון עסקה|חשבונית עסקה|proforma|פרופורמה|דרישת תשלום/i;
+const NOT_INVOICE_RE = /הצעת מחיר|הצעות מחיר|ריכוז שוברים|quotation|\bquote\b|price offer|תעודת משלוח|delivery note|הזמנת (עבודה|רכש)|purchase order|חשבון עסקה|חשבונית עסקה|proforma|פרופורמה|דרישת תשלום/i;
 const INVOICE_RE = /חשבונית מס|חשבונית זיכוי|זיכוי|קבלה|tax invoice|credit note|receipt|invoice(?! request)/i;
 export const notInvoice = (subjectOrHead = '') => NOT_INVOICE_RE.test(subjectOrHead) && !/חשבונית מס|חשבונית זיכוי|tax invoice|credit note/i.test(subjectOrHead);
 export const invKindOf = x => x.kind || (notInvoice(`${x.subject || ''} ${x.fileName || ''}`) ? 'other' : INCOME_RE.test(`${x.sender || ''} ${x.supplier || ''} ${x.subject || ''}`) ? 'income' : 'expense');

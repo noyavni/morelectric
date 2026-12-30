@@ -559,7 +559,7 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .kind-tabs{display:grid;grid-template-columns:1fr 1fr}.kind-tabs button{white-space:nowrap}.bill-n{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--copper);color:#fff;font-size:13px}
 .bill{padding:12px 14px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}.bill h3,.bill p{margin:0}.bill p{margin-top:2px;overflow-wrap:anywhere}.bill .row-gap{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}.bill .row-gap>*{margin:0;width:100%;justify-content:center;text-align:center}
 .bill-old{display:grid;flex:1;min-width:0}
-.bill-filed{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-inline-start:5px solid #2e7d4f;border-radius:16px;background:var(--surface)}
+.bill-filed{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-inline-start:5px solid var(--green);border-radius:16px;background:var(--surface)}
 
 /* The bar: home, calendar, +, requests, money. The other screens show in the side bar of a computer only. */
 .nav .badge{font-style:normal}
@@ -600,3 +600,8 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
   .toast{max-width:398px}
   dialog.sheet{width:430px;max-width:430px;margin:auto auto 0}
 }
+
+/* what is owed to a business, or due back from it */
+.owe{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 10px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--copper) 10%,var(--surface))}.owe>span{display:grid;font-weight:700}.owe>b{font-size:22px;font-variant-numeric:tabular-nums}.owe>button{margin-inline-start:auto}
+.owe.back{background:color-mix(in srgb,var(--green) 13%,var(--surface))}
+.owe-tag{display:block;width:fit-content;margin-top:3px;font-size:13px;font-weight:700;color:var(--copper)}.owe-tag.back{color:var(--green)}
