@@ -79,14 +79,36 @@ export default function Invoices({ profile, news, sub, files, onFiles }) {
     if (!files.length) { toast('רק קבצי PDF'); return; }
     add(files);
   };
+  // what the document says about itself: business, topic, expense or income
+  function filedAs(inv, r) {
+    const { byLogo, brand, ...f } = smartFields(inv, r, profile, rules, raw);
+    // a business that already has a folder keeps that folder's name
+    const same = f.taxId && !f.manual && raw.find(x => x.taxId === f.taxId && x.supplier && invKindOf(x) !== 'other');
+    if (same) f.supplier = same.supplier;
+    if (!f.supplier) delete f.supplier;
+    return { ...f, kind: f.kind || 'expense' };
+  }
   async function add(files) {
     setBusy('מעלה…');
+    const waiting = billsOf(rules, raw).filter(b => b.state === 'open'), into = [];
     for (const f of files) {
-      let meta = { date: today(), dateChecked: false };
-      try { const r = await readInvoicePdf(f); meta = { date: r.date || today(), dateChecked: !!r.date, amount: r.amount }; } catch { /* keep today */ }
-      try { await store.uploadInvoice(f, { ...meta, supplier: f.name.replace(/\.pdf$/i, '') }); } catch (x) { toast(x.message || 'ההעלאה נכשלה'); }
+      let r = {}; try { r = await readInvoicePdf(f); } catch { /* today's date, and the file's name */ }
+      try {
+        const inv = await store.uploadInvoice(f, { date: r.date || today(), dateChecked: !!r.date, amount: r.amount, supplier: f.name.replace(/\.pdf$/i, '') });
+        into.push(inv.supplier);
+        // filed at once under the business named in the document, among the expenses (the owner's own invoices: income)
+        const got = filedAs({ ...inv, supplier: '' }, r); if (!got.supplier && !got.kind) continue;
+        await store.saveInvoice({ id: inv.id, ...got });
+        if (got.supplier) into[into.length - 1] = got.supplier;
+        if (got.kind !== 'expense' || !got.supplier) continue;
+        // the bill it belongs to, if one was waiting for this file, is done
+        const far = b => Math.abs(Date.parse(b.date) - Date.parse(inv.date)) / 864e5;
+        const bill = r.date && waiting.filter(b => normName(b.name) === normName(got.supplier) && far(b) <= 15).sort((a, b) => far(a) - far(b))[0];
+        if (bill) { waiting.splice(waiting.indexOf(bill), 1); await store.saveSupplierRules([bill.key], { ...bill.raw, kind: 'done' }); }
+      } catch (x) { toast(x.message || 'ההעלאה נכשלה'); }
     }
-    setBusy(''); load(); toast(files.length === 1 ? 'החשבונית נוספה' : `${files.length} חשבוניות נוספו`);
+    setBusy(''); await load(); if (!into.length) return;
+    toast(into.length === 1 ? `החשבונית נוספה, לתיקייה ${into[0]}` : `${into.length} חשבוניות נוספו, כל אחת לתיקייה של העסק`);
   }
   const follow = followed(raw, rules), followIds = new Set(follow.items.map(x => x.id));
   const choose = async name => { try { await store.saveSupplierRules([BALANCE_KEY], { name, topic: '', kind: '' }); setRules(r => ({ ...r, [BALANCE_KEY]: { name } })); } catch (e) { toast(e.message || 'השמירה נכשלה'); } };
@@ -212,7 +234,7 @@ export default function Invoices({ profile, news, sub, files, onFiles }) {
               ))}
             </ul>}
           </section>;
-        })() : kind === 'bills' ? <Bills rules={rules} list={raw} setRules={setRules} reload={load} show={show} openFolder={openFolder} /> : <>
+        })() : kind === 'bills' ? <Bills filedAs={filedAs} rules={rules} list={raw} setRules={setRules} reload={load} show={show} openFolder={openFolder} /> : <>
         {kind === 'other' && <div className="kind-note">
           <p className="muted small">הצעות מחיר, תעודות משלוח, הזמנות וחשבונות עסקה. הם לא חשבוניות, ולכן לא נספרים בהכנסות ובהוצאות ולא נשלחים לרואה החשבון.</p>
           {list.length > 0 && <DeleteBtn items={list} label="לא חשבוניות" group onDone={load} />}

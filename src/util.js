@@ -322,7 +322,7 @@ export function classifyDoc(text, inv, ownerNames = [], ownerIds = []) {
   let supplier = '', taxId = '';
   if (kind !== 'income') {
     const f = found.find(f => !mine.has(f.id) && !f.customer && !owners.some(o => lc(f.name).includes(o)) && !PLATFORM_RE.test(f.name));
-    if (f) { taxId = f.id; if (f.name.length >= 2 && !/^(ח|ע)$/.test(f.name)) supplier = f.name.slice(0, 60); }
+    if (f) { taxId = f.id; if (f.name.length >= 2 && !/^(ח|ע)$/.test(f.name)) supplier = f.name.replace(/ ב$/, '').slice(0, 60); }  // the "ב" left of בע"מ
   }
   const vague = isVagueSupplier(inv.supplier, owners);
   if (!vague) supplier = '';

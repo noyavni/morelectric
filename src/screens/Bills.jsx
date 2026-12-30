@@ -24,7 +24,7 @@ const mailUrl = link => `https://accounts.google.com/AccountChooser?continue=${e
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const near = (b, list) => list.find(x => norm(x.supplier) === norm(b.name) && [x.date, x.emailDate].some(d => d && b.date && Math.abs(Date.parse(d) - Date.parse(b.date)) <= 10 * 864e5));
 
-export default function Bills({ rules, list, setRules, reload, show, openFolder }) {
+export default function Bills({ rules, list, setRules, reload, show, openFolder, filedAs }) {
   const toast = useToast(), fileRef = useRef(), target = useRef(null);
   const [busy, setBusy] = useState(''), [who, setWho] = useState(''), [old, setOld] = useState(false), [filed, setFiled] = useState('');
   const all = billsOf(rules, list), open = all.filter(b => b.state === 'open'), closed = all.filter(b => b.state !== 'open');
@@ -44,10 +44,12 @@ export default function Bills({ rules, list, setRules, reload, show, openFolder 
     try {
       let r = {}; try { r = await readInvoicePdf(f); } catch { /* the email's date is used */ }
       const inv = await store.uploadInvoice(f, { date: r.date || b.date || today(), dateChecked: !!r.date, amount: r.amount, supplier: b.name });
+      // the email did not say who sent it: the name in the document is used
+      const { supplier, topic } = filedAs({ ...inv, supplier: '' }, r), name = /@|לא ידוע/.test(b.name) && supplier ? supplier : b.name;
       // filed under this name for good: the smart sort does not rename it or move it to another tab
-      try { await store.saveInvoice({ id: inv.id, supplier: b.name, kind: 'expense', manual: true, dateChecked: true }); await mark(b, 'done'); }
+      try { await store.saveInvoice({ id: inv.id, supplier: name, ...(topic && topic !== 'other' ? { topic } : {}), kind: 'expense', manual: true, dateChecked: true }); await mark(b, 'done'); }
       catch { toast('החשבונית נכנסה, אבל הסימון נכשל. לחצו "טופל".'); }
-      setFiled(b.name); await reload();
+      setFiled(name); await reload();
     } catch (x) { toast(x.message || 'ההעלאה נכשלה'); }
     setBusy('');
   };
