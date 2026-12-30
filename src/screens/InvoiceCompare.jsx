@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import * as store from '../store.js';
 import { ItemPhoto } from '../itemPhotos.jsx';
-import { Sheet, useToast } from '../components.jsx';
+import { Sheet, useToast, SupplierTabs } from '../components.jsx';
 import { money, invKindOf, invTopicOf } from '../util.js';
 import { discountPdf, refundPdf, sharePdf } from '../report.js';
 import { searchInvoices, folderNamesOf } from './Invoices.jsx';
@@ -122,7 +122,7 @@ export function CompareScreen({ profile }) {
   useEffect(() => { Promise.all([store.listInvoices(), store.listSupplierRules()]).then(([l, r]) => setData({ l, r })).catch(e => { toast(e.message); setData({ l: [], r: {} }); }); }, []); // eslint-disable-line
   return <>
     <header className="top"><div className="bar"><div><h1>השוואת חשבוניות</h1><p>אותו פריט, מחיר שונה: לפי מק"ט</p></div></div></header>
-    <main>{data ? <InvoiceCompare profile={profile} invoices={data.l} rules={data.r} onAdd={inv => setData(d => ({ ...d, l: [...d.l, inv] }))}
+    <main><SupplierTabs on="compare" />{data ? <InvoiceCompare profile={profile} invoices={data.l} rules={data.r} onAdd={inv => setData(d => ({ ...d, l: [...d.l, inv] }))}
       onAmount={(id, amount) => setData(d => ({ ...d, l: d.l.map(x => (x.id === id ? { ...x, amount } : x)) }))} /> : <div className="center muted">טוען…</div>}</main>
   </>;
 }
@@ -307,6 +307,7 @@ function DiscAlerts({ items, left, open, profile }) {
   const gone = ok.filter(i => i.disc.gone).sort((a, b) => b.disc.gone.lost - a.disc.gone.lost || b.disc.gone.off - a.disc.gone.off);
   const less = ok.filter(i => !i.disc.gone && i.disc.cut && i.disc.last - i.disc.first <= -DISC_STEP).sort((a, b) => (a.disc.last - a.disc.first) - (b.disc.last - b.disc.first));
   const doubt = items.filter(i => i.check).length;
+  useEffect(() => { if (!left) localStorage.setItem('mor-disc-gone', String(gone.length)); }, [left, gone.length]);  // the home screen shows this number
   const notes = <>
     {left > 0 && <p className="muted small" role="status">{gone.length || less.length ? 'עוד בודק… ' : 'בודק הנחות בכל החשבוניות… '}נשארו {left}</p>}
     {doubt > 0 && <p className="muted small">{doubt === 1 ? 'פריט אחד לא נבדק' : `${doubt} פריטים לא נבדקו`}, כי המחיר שלהם לא נקרא בוודאות.</p>}

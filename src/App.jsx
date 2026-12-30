@@ -8,6 +8,8 @@ import Requests from './screens/Requests.jsx';
 import Clients from './screens/Clients.jsx';
 import Settings from './screens/Settings.jsx';
 import Booking from './screens/Booking.jsx';
+import Money from './screens/Money.jsx';
+import Plus from './Plus.jsx';
 import Login from './screens/Login.jsx';
 import Quote from './screens/Quote.jsx';
 import Transfer from './screens/Transfer.jsx';
@@ -61,7 +63,7 @@ function Owner({ page, sub }) {
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', seen); };
   }, [user, profile]);
 
-  const news = useNewInvoices(!!(user && profile));
+  const news = useNewInvoices(!!(user && profile)), [files, setFiles] = useState(null);  // files: PDFs on their way to the invoices screen
   const [locked, setLocked] = useState(lock.isLocked);
   useEffect(() => lock.watchAway(() => setLocked(true)), []);
   useEffect(() => { if (user === null) { lock.markUnlocked(); setLocked(false); } }, [user]);  // a password login is enough
@@ -73,12 +75,14 @@ function Owner({ page, sub }) {
   if (locked) return <LockScreen onOpen={() => setLocked(false)} />;
   if (!profile) return <Settings onboarding profile={null} onSaved={setProfile} />;
 
-  const pending = jobs.filter(j => j.status === 'pending').length;
-  const props = { sub, profile, jobs, clients, reload, setProfile, news };
-  const screens = { today: Today, profit: Profit, calendar: Calendar, requests: Requests, invoices: Invoices, compare: CompareScreen, prices: PriceList, clients: Clients, settings: Settings };
-  const Screen = screens[page] || Today;
-  const tabs = [['today', 'יומן', 'cal'], ['requests', 'בקשות', 'inbox'], ['invoices', 'חשבוניות', 'doc'], ['compare', 'השוואה', 'scale'], ['prices', 'מחירון', 'tag'], ['clients', 'לקוחות', 'people'], ['settings', 'הגדרות', 'gear']];
-  const tab = !screens[page] || ['calendar', 'profit'].includes(page) ? 'today' : page;  // the calendar sits under the first tab
+  const pending = jobs.filter(j => j.status === 'pending' && j.kind !== 'block' && j.quoteStatus !== 'sent').length;
+  const props = { sub, profile, jobs, clients, reload, setProfile, news, files, onFiles: setFiles };
+  const screens = { today: Today, money: Money, profit: Profit, calendar: Calendar, requests: Requests, invoices: Invoices, compare: CompareScreen, prices: PriceList, clients: Clients, settings: Settings };
+  const at = !screens[page] ? 'today' : page === 'clients' && sub === 'owed' ? 'owed' : page, Screen = screens[page] || Today;
+  // On a phone: four places and the + between them. On a computer there is room for every screen, so the rest join the side bar.
+  const under = { owed: 'money', invoices: 'money', profit: 'money', compare: 'money', prices: 'money', clients: 'today', settings: 'today' };
+  const link = (id, label, icon, n, wide) => <a key={id} href={`#/${id === 'today' ? '' : id === 'owed' ? 'clients/owed' : id}`} className={[wide && 'wide', at === id && 'on', under[at] === id && 'near'].filter(Boolean).join(' ')} aria-current={at === id ? 'page' : undefined}>
+    <Icon name={icon} /><span>{label}</span>{n > 0 && <i className="badge">{n}</i>}</a>;
   return (
     <div className="app">
       {store.mode === 'local' && <div className="demo">מצב הדגמה: הנתונים נשמרים רק בדפדפן הזה</div>}
@@ -86,14 +90,19 @@ function Owner({ page, sub }) {
       <FaceOffer />
       <Screen {...props} />
       <nav className="nav" aria-label="ניווט">
-        {tabs.map(([id, label, icon]) => (
-          <a key={id} href={`#/${id === 'today' ? '' : id}`} className={tab === id ? 'on' : ''}
-            aria-current={tab === id ? 'page' : undefined}>
-            <Icon name={icon} />{label}
-            {id === 'invoices' && news.items.length > 0 && <span className="badge" aria-label={`${news.items.length} חדשות`}>{news.items.length}</span>}
-            {id === 'requests' && pending > 0 && <span className="badge">{pending}</span>}
-          </a>
-        ))}
+        <div className="nav-brand"><LogoMark size={40} /><b>MOR ELECTRIC</b></div>
+        {link('today', 'בית', 'home')}
+        {link('calendar', 'יומן', 'cal')}
+        <Plus {...props} />
+        {link('requests', 'בקשות', 'inbox', pending)}
+        {link('money', 'כסף', 'coin', news.items.length)}
+        {link('owed', 'מי חייב לי', 'people', 0, true)}
+        {link('invoices', 'חשבוניות', 'doc', news.items.length, true)}
+        {link('profit', 'רווח לעבודה', 'chart', 0, true)}
+        {link('prices', 'מחירון', 'tag', 0, true)}
+        {link('compare', 'השוואה', 'scale', 0, true)}
+        {link('clients', 'לקוחות', 'people', 0, true)}
+        {link('settings', 'הגדרות', 'gear', 0, true)}
       </nav>
     </div>
   );

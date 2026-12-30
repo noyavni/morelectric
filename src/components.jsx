@@ -31,8 +31,8 @@ export function copy(text, toast) {
   navigator.clipboard.writeText(text).then(() => toast('הועתק'), () => toast('ההעתקה נחסמה'));
 }
 
-// The first tab holds two screens: the day at a glance and the full calendar.
-export const DayTabs = ({ on }) => <div className="seg-nav" role="tablist">{[['today', 'היום שלי', '#/'], ['calendar', 'יומן', '#/calendar']].map(([k, t, href]) => <a key={k} role="tab" aria-selected={on === k} className={on === k ? 'on' : ''} href={href}>{t}</a>)}</div>;
+// The suppliers' two screens: what each item cost last, and what changed between invoices.
+export const SupplierTabs = ({ on }) => <div className="seg-nav" role="tablist">{[['prices', 'מחירון', '#/prices'], ['compare', 'השוואה', '#/compare']].map(([k, t, href]) => <a key={k} role="tab" aria-selected={on === k} className={on === k ? 'on' : ''} href={href}>{t}</a>)}</div>;
 
 // Navigation: opens Waze with the address already in it. The colleague's page uses the web address, which works without the app too.
 export function WazeBtn({ address, web }) {
@@ -62,6 +62,9 @@ export function MessageSheet({ msg, onClose }) {
 }
 
 const paths = {
+  home: 'M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z',
+  coin: 'M4 7a2 2 0 012-2h11v4M4 7v10a2 2 0 002 2h13a1 1 0 001-1v-8a1 1 0 00-1-1H6a2 2 0 01-2-2zM16.5 14h.01',
+  chart: 'M4 20h16M7 16v-4M12 16V6M17 16v-7',
   cal: 'M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 011 1v13a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1z',
   inbox: 'M4 13h4l2 3h4l2-3h4M5 5h14l1 8v6H4v-6z',
   doc: 'M14 3H7a1 1 0 00-1 1v16a1 1 0 001 1h10a1 1 0 001-1V7zM14 3v4h4M9 12h6M9 16h6',

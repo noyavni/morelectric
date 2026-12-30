@@ -84,7 +84,7 @@ export default function Profit({ jobs, reload }) {
   const list = done.filter(j => j.day.slice(0, 7) === month).map(j => ({ j, p: profitOf(j) })), known = list.filter(x => x.p.linked), miss = list.length - known.length;
   const total = (xs, k) => r2(xs.reduce((t, x) => t + x.p[k], 0));
   return <>
-    <header className="top"><div className="bar"><div><h1>רווח לעבודה</h1><p>אחרי חומרים ומע"מ</p></div><a className="icon-btn back" href="#/">חזרה</a></div></header>
+    <header className="top"><div className="bar"><div><h1>רווח לעבודה</h1><p>אחרי חומרים ומע"מ</p></div><a className="icon-btn back" href="#/money">חזרה</a></div></header>
     <main className="profit">
       {!done.length ? <div className="empty">עבודות שנסגרו עם "סיימתי" יופיעו כאן, עם המחיר, החומרים והרווח.</div> : <>
         <label htmlFor="pr-month">חודש</label><select id="pr-month" value={month} onChange={e => setPick(e.target.value)}>{months.map(m => <option key={m} value={m}>{monthOf(m)}</option>)}</select>

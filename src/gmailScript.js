@@ -57,12 +57,12 @@ const NOFILE_ = '${js(NOFILE_QUERY)}';
 // מייל סיכום: true = כשנכנסו חשבוניות חדשות או כשמשהו נכשל. false = אף פעם.
 const NOTIFY_ = true;
 
-// מריצים פעם אחת: מתחילים מחדש מ-${fromYear}/01/01, מתזמנים ריצה כל יום בסביבות 6 בבוקר, ומושכים.
+// מריצים פעם אחת: מתחילים מחדש מ-${fromYear}/01/01, מתזמנים ריצה כל יום ב-20:00 (גוגל מריץ עד רבע שעה לפני או אחרי), ומושכים.
 function setup() {
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   const props = PropertiesService.getScriptProperties();
   props.deleteProperty('since'); props.deleteProperty('start'); props.deleteProperty('tried'); props.deleteProperty('dead'); props.deleteProperty('linked');
-  ScriptApp.newTrigger('importInvoices').timeBased().everyDays(1).atHour(6).inTimezone('Asia/Jerusalem').create();
+  ScriptApp.newTrigger('importInvoices').timeBased().everyDays(1).atHour(20).nearMinute(0).inTimezone('Asia/Jerusalem').create();
   importInvoices();
 }
 

@@ -17,7 +17,7 @@ const safe = s => String(s || '').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, 
 const numbered = list => list.slice().sort((a, b) => a.date.localeCompare(b.date) || (a.receivedAt || '').localeCompare(b.receivedAt || '')).map((x, i) => ({ ...x, no: String(i + 1).padStart(2, '0') }));
 
 import Bills, { billsOf } from './Bills.jsx';
-export default function Invoices({ profile, news }) {
+export default function Invoices({ profile, news, sub, files, onFiles }) {
   const toast = useToast();
   const [raw, setList] = useState(null);
   const [rules, setRules] = useState({});
@@ -56,6 +56,11 @@ export default function Invoices({ profile, news }) {
     return () => { off = true; };
   }, [raw?.filter(x => !x.manual && (!x.dateChecked || x.date > soon())).length]); // eslint-disable-line
 
+  // PDFs picked from the + button arrive here
+  const ready = !!raw;
+  useEffect(() => { if (ready && files) { onFiles(null); add(files); } }, [ready, files]); // eslint-disable-line
+  useEffect(() => { if (sub === 'bills') setKind('bills'); }, [sub]);
+
   if (!raw) return <><Head n={0} /><main><div className="center muted">טוען…</div></main></>;
   const list = raw.filter(x => invKindOf(x) === kind), nIncome = raw.filter(x => invKindOf(x) === 'income').length;
   const nOther = raw.filter(x => invKindOf(x) === 'other').length, nExpense = raw.length - nIncome - nOther;
@@ -68,9 +73,12 @@ export default function Invoices({ profile, news }) {
   const due = d.getDate() >= 25 ? cur : d.getDate() <= 10 ? prevMonth() : null;
   const dueOpen = due && !sent.includes(due) && byMonth(due).length > 0;
 
-  const upload = async e => {
+  const upload = e => {
     const files = [...e.target.files].filter(f => /pdf/i.test(f.type) || /\.pdf$/i.test(f.name)); e.target.value = '';
     if (!files.length) { toast('רק קבצי PDF'); return; }
+    add(files);
+  };
+  async function add(files) {
     setBusy('מעלה…');
     for (const f of files) {
       let meta = { date: today(), dateChecked: false };
@@ -78,7 +86,7 @@ export default function Invoices({ profile, news }) {
       try { await store.uploadInvoice(f, { ...meta, supplier: f.name.replace(/\.pdf$/i, '') }); } catch (x) { toast(x.message || 'ההעלאה נכשלה'); }
     }
     setBusy(''); load(); toast(files.length === 1 ? 'החשבונית נוספה' : `${files.length} חשבוניות נוספו`);
-  };
+  }
   const follow = followed(raw, rules), followIds = new Set(follow.items.map(x => x.id));
   const choose = async name => { try { await store.saveSupplierRules([BALANCE_KEY], { name, topic: '', kind: '' }); setRules(r => ({ ...r, [BALANCE_KEY]: { name } })); } catch (e) { toast(e.message || 'השמירה נכשלה'); } };
   // paid / not paid: shown at once, and put back if saving failed
@@ -487,7 +495,7 @@ function GmailSetup({ profile }) {
   if (all) code = code.replace(GMAIL_QUERY, 'has:attachment filename:pdf -subject:"הצעת מחיר"');
   return (
     <>
-      <p className="muted small" style={{ margin: '4px 0' }}>החשבוניות מה-Gmail נכנסות לכאן לבד, פעם ביום, ומייל סיכום מגיע אליך.</p>
+      <p className="muted small" style={{ margin: '4px 0' }}>החשבוניות מה-Gmail נכנסות לכאן לבד, כל יום ב-20:00, ומייל סיכום מגיע אליך.</p>
       {store.mode === 'local' && <p className="demo-note">מצב הדגמה: הקבצים כאן הם דוגמאות. באתר האמיתי הסקריפט מכיל את המפתח הפרטי שלך.</p>}
       <button className={open ? '' : 'pri'} onClick={start} aria-expanded={open}>{open ? 'הסתרת ההוראות' : 'חיבור ה-Gmail שלי'}</button>
       {open && <p className="muted small" style={{ margin: '10px 0 4px' }}>סקריפט קטן בתוך חשבון ה-Google שלך קורא את המיילים (בלי לשנות או למחוק אף מייל), מוצא חשבוניות PDF ומכניס אותן לכאן פעם ביום, בסביבות 6 בבוקר. בפעם הראשונה הוא מושך את כל החשבוניות מינואר וממשיך לבד עד שסיים. הוא נותן לכל קובץ את שם העסק לפי אותם כללים כמו כאן, מדלג על קבצים כפולים ועל הצעות מחיר, ושולח לך מייל סיכום כשנכנסו חשבוניות חדשות.</p>}
@@ -514,7 +522,7 @@ function GmailSetup({ profile }) {
           <div className="row-gap" style={{ marginTop: 6 }}><button type="button" onClick={() => copy(gmailManifest, toast)}>העתקת ההגדרות</button></div></li>
         <li>שומרים (💾), בוחרים למעלה את הפונקציה <b dir="ltr">setup</b> ולוחצים <b dir="ltr">Run</b>.</li>
         <li>Google יבקש אישור: <b dir="ltr">Review permissions</b> ← בוחרים את החשבון. אם מופיע "Google hasn’t verified this app", זה בגלל שזה סקריפט שלך: <b dir="ltr">Advanced</b> ← <b dir="ltr">Go to … (unsafe)</b> ← <b dir="ltr">Allow</b>. ההרשאות: קריאת מיילים, שליחה למערכת, הרצה מתוזמנת ושליחת מייל סיכום אליך בלבד.</li>
-        <li>זהו. בתחתית מופיע כמה קבצים נכנסו. אם יש הרבה מיילים, הסקריפט ממשיך לבד אחרי דקה עד שסיים, ואחר כך רץ פעם ביום. כשנכנסות חשבוניות חדשות יגיע אליך מייל סיכום.</li>
+        <li>זהו. בתחתית מופיע כמה קבצים נכנסו. אם יש הרבה מיילים, הסקריפט ממשיך לבד אחרי דקה עד שסיים, ואחר כך רץ לבד כל יום ב-20:00. כשנכנסות חשבוניות חדשות יגיע אליך מייל סיכום.</li>
       </ol>}
     </>
   );

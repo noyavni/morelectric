@@ -14,7 +14,7 @@ const STEPS = ['תמונה', 'חומרים', 'מחיר', 'חשבונית'];
 
 // Where a job stands.
 export const isBilled = j => !!j.billedAt;
-const hasInvoice = j => docsOf(j).some(d => [300, 305, 320].includes(Number(d.type)));
+export const hasInvoice = j => docsOf(j).some(d => [300, 305, 320].includes(Number(d.type)));
 export const isPaid = j => !!j.paidAt;
 export const finishState = j => (!j.finishedAt ? '' : isPaid(j) ? 'paid' : isBilled(j) ? (j.finalPrice === 0 ? 'free' : 'billed') : 'open');
 export const FINISH_LABEL = { open: 'הסתיימה · לא חויבה', billed: 'חויבה · לא שולמה', paid: 'שולמה', free: 'הסתיימה בלי חיוב' };

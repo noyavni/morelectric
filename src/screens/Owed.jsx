@@ -31,12 +31,6 @@ export function debtors(jobs) {
     .sort((a, b) => b.days - a.days || b.total - a.total);
 }
 
-// One line at the top of the calendar that leads here.
-export function OwedLine({ jobs }) {
-  const list = debtors(jobs); if (!list.length) return null;
-  return <a className="owed-line" href="#/clients/owed"><span>חייבים לך <b>{money(r2(list.reduce((t, c) => t + c.total, 0)))}</b> · {list.length === 1 ? 'לקוח אחד' : `${list.length} לקוחות`}</span><span aria-hidden="true">‹</span></a>;
-}
-
 export default function Owed({ jobs, clients, profile, reload }) {
   const [remind, setRemind] = useState(null), [pay, setPay] = useState(null), [doc, setDoc] = useState(null), [msg, setMsg] = useState(null);
   const list = debtors(jobs), total = r2(list.reduce((t, c) => t + c.total, 0)), late = list.filter(c => c.days >= 30);

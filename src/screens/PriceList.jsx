@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import * as store from '../store.js';
 import { ItemPic, PhotoPack } from '../itemPhotos.jsx';
-import { useToast } from '../components.jsx';
+import { useToast, SupplierTabs } from '../components.jsx';
 import { money } from '../util.js';
 import { pricesCsv, pricesPdf, sharePdf } from '../report.js';
 import { followed, folderNamesOf, isCredit } from './Invoices.jsx';
@@ -17,7 +17,7 @@ export default function PriceList() {
   useEffect(() => { Promise.all([store.listInvoices(), store.listSupplierRules()]).then(([l, r]) => setAll({ l, r })).catch(e => { toast(e.message); setAll({ l: [], r: {} }); }); }, []); // eslint-disable-line
   return <>
     <header className="top"><div className="bar"><div><h1>מחירון</h1><p>המחיר האחרון ששילמת על כל פריט</p></div></div></header>
-    <main>{all ? <List invoices={all.l} rules={all.r} /> : <div className="center muted">טוען…</div>}</main>
+    <main><SupplierTabs on="prices" />{all ? <List invoices={all.l} rules={all.r} /> : <div className="center muted">טוען…</div>}</main>
   </>;
 }
 

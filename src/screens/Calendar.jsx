@@ -1,25 +1,19 @@
 import { useEffect, useState } from 'react';
 import * as store from '../store.js';
-import { Sheet, MessageSheet, useToast, Logo, copy, Attachments, DayTabs, WazeBtn } from '../components.jsx';
-import MorningDoc, { MorningDocs } from './MorningDoc.jsx';
-import { FinishPanel, FinishSheet, FINISH_LABEL, Unbilled, canFinish, docFor, finishState } from './FinishJob.jsx';
-import { OwedLine } from './Owed.jsx';
-import { CostSheet, ProfitPanel } from './Profit.jsx';
+import { Sheet, useToast, copy, Attachments, WazeBtn } from '../components.jsx';
+import { MorningDocs } from './MorningDoc.jsx';
+import { FinishPanel, FINISH_LABEL, canFinish, finishState } from './FinishJob.jsx';
+import { useJobSheets } from '../jobSheets.jsx';
+import { ProfitPanel } from './Profit.jsx';
 import { Colleagues } from './Settings.jsx';
 import { DAY_NAMES, addDays, today, parseDay, dayLabel, hh, durText, hoursFor, holding, isPast, overlaps, room, freeHours, confirmText, reminderText, waLink, colleagueText, transferClientText, transferUrl, transferState, transferLabel, TRANSFER_STATES, uid, money, phoneKey, catIcon, categoryOf } from '../util.js';
 
 export default function Calendar({ profile, jobs, clients = [], reload, setProfile }) {
   const favs = new Set(clients.filter(c => c.favorite).map(c => c.key));
-  const [from, setFrom] = useState(today());
-  const [sel, setSel] = useState(today());
-  const [add, setAdd] = useState(null);      // hour clicked for a new item
-  const [open, setOpen] = useState(null);    // job being viewed
-  const [msg, setMsg] = useState(null);
-  const [md, setMd] = useState(null); // job getting a Morning document (invoice, receipt…)
-  const [costs, setCosts] = useState(null);
-  const [fin, setFin] = useState(null); // job being closed with "סיימתי"
+  const [from, setFrom] = useState(today()), [sel, setSel] = useState(today());
+  const [add, setAdd] = useState(null);      // the free hours clicked: { from, to, block }
   const [blockDay, setBlockDay] = useState(false);
-  const [transfer, setTransfer] = useState(null); // job being handed to a colleague
+  const act = useJobSheets({ profile, jobs, clients, reload, setProfile });
   const toast = useToast();
   const days = Array.from({ length: 14 }, (_, i) => addDays(from, i));
 
@@ -32,11 +26,6 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
   const span = hoursFor(profile, sel);
   const dayBlocks = dayJobs.filter(j => j.allDay);
   const canBlockDay = span && !isPast(sel, span[1] - 1) && freeHours(profile, jobs, sel).length > 0;
-  // One-tap block / unblock of a single hour.
-  const quickBlock = async h => {
-    try { await store.saveJob({ day: sel, start: h, duration: 1, kind: 'block', status: 'approved', title: 'חסום' }); reload(); toast(`${hh(h)} נחסמה ללקוחות`); }
-    catch (e) { toast(e.message || 'החסימה נכשלה'); }
-  };
   const quickUnblock = async j => {
     try { await store.deleteJob(j.id); reload(); toast(j.duration > 1 ? `${hh(j.start)}–${hh(j.start + j.duration)} פנויות שוב` : `${hh(j.start)} פנויה שוב`); }
     catch (e) { toast(e.message || 'הפעולה נכשלה'); }
@@ -45,27 +34,30 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
     try { await store.deleteJobs(dayBlocks.map(j => j.id)); reload(); toast('החסימה הוסרה. השעות פנויות שוב ללקוחות.'); }
     catch (e) { toast(e.message || 'הפעולה נכשלה'); }
   };
-  const bill = (j, payType) => setMd(docFor(j, clients.find(c => c.key === phoneKey(j.phone)) || {}, payType));
   const tomorrow = addDays(today(), 1);
   const remind = jobs.filter(j => j.day === tomorrow && j.status === 'approved' && j.kind !== 'block' && j.phone).sort((a, b) => a.start - b.start);
 
-  // Build the agenda: working hours plus anything booked outside them.
+  // The day from top to bottom: each job at its hour, and the free hours between them as one line. Hours that passed empty are left out.
   const rows = [];
   if (span || dayJobs.length) {
     let h = Math.min(span ? span[0] : 24, ...dayJobs.map(j => j.start));
     const end = Math.max(span ? span[1] : 0, ...dayJobs.map(j => j.start + j.duration));
     while (h < end) {
       const j = dayJobs.find(x => x.start <= h && h < x.start + x.duration);
-      if (j) { rows.push({ job: j }); h = Math.max(h + 1, j.start + j.duration); }
-      else { const inside = span && h >= span[0] && h < span[1]; rows.push({ free: h, inside }); h++; }
+      if (j) { rows.push({ job: j }); h = Math.max(h + 1, j.start + j.duration); continue; }
+      const inside = !!span && h >= span[0] && h < span[1], last = rows.at(-1);
+      if (!isPast(sel, h)) { if (last && !last.job && last.to === h && last.inside === inside) last.to++; else rows.push({ from: h, to: h + 1, inside }); }
+      h++;
     }
   }
+  const work = dayJobs.filter(j => j.kind !== 'block' && j.status !== 'pending').length, ask = dayJobs.filter(j => j.status === 'pending').length;
+  const sum = [work && (work === 1 ? 'עבודה אחת' : `${work} עבודות`), ask && (ask === 1 ? 'בקשה אחת' : `${ask} בקשות`)].filter(Boolean).join(', ') || 'אין עבודות';
 
   return (
     <>
       <header className="top">
         <div className="bar">
-          <div><h1>{profile.name}</h1><p>{dayJobs.filter(j => j.kind !== 'block').length ? `${dayJobs.filter(j => j.kind !== 'block').length} עבודות ב${dayLabel(sel)}` : dayLabel(sel)}</p></div>
+          <div><h1>יומן</h1><p>{dayLabel(sel)} · {sum}</p></div>
           <div style={{ display: 'flex', gap: 6 }}>
             <button className="icon-btn" aria-label="שבוע קודם" onClick={() => setFrom(addDays(from, -7))}>›</button>
             <button className="icon-btn" onClick={() => { setFrom(today()); setSel(today()); }}>היום</button>
@@ -74,8 +66,7 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
         </div>
         <div className="strip">
           {days.map(k => {
-            const d = parseDay(k), sp = hoursFor(profile, k), list = holding(jobs).filter(j => j.day === k);
-            const used = list.reduce((t, j) => t + j.duration, 0), pend = list.filter(j => j.status === 'pending').length;
+            const d = parseDay(k), sp = hoursFor(profile, k), used = holding(jobs).filter(j => j.day === k).reduce((t, j) => t + j.duration, 0);
             return (
               <button key={k} className={k === sel ? 'on' : ''} aria-pressed={k === sel} onClick={() => setSel(k)}>
                 <small>{k === today() ? 'היום' : DAY_NAMES[d.getDay()]}</small>
@@ -87,79 +78,54 @@ export default function Calendar({ profile, jobs, clients = [], reload, setProfi
         </div>
       </header>
       <main>
-        <DayTabs on="calendar" />
-        <Unbilled jobs={jobs} onBill={j => bill(j)} onFinish={setFin} onOpen={setOpen} reload={reload} />
-        <OwedLine jobs={jobs} />
-        <TransferAnswers jobs={jobs} profile={profile} reload={reload} onMessage={setMsg} onTransfer={setTransfer} />
-        <div className="cols">
-          <section aria-label="סדר היום">
-            {(dayBlocks.length > 0 || canBlockDay) && (
-              <div className="daybar">
-                {dayBlocks.length > 0
-                  ? <><span><b>היום חסום ללקוחות</b>{dayBlocks[0].title ? ` · ${dayBlocks[0].title}` : ''}</span><button onClick={unblockDay}>ביטול חסימת היום</button></>
-                  : <><span className="muted">צריך את כל היום?</span><button onClick={() => setBlockDay(true)}>חסימת יום שלם</button></>}
-              </div>
-            )}
-            {!rows.length && <div className="off">{DAY_NAMES[parseDay(sel).getDay()]} מוגדר כיום חופש. אפשר לשנות בהגדרות.</div>}
+        <div className={`cols${remind.length ? '' : ' one'}`}>
+          <section className="line" aria-label="סדר היום">
+            {dayBlocks.length > 0 && <div className="daybar"><span><b>היום חסום ללקוחות</b>{dayBlocks[0].title ? ` · ${dayBlocks[0].title}` : ''}</span><button onClick={unblockDay}>ביטול חסימת היום</button></div>}
+            {!rows.length && <div className="off">{span ? 'יום העבודה הסתיים.' : `${DAY_NAMES[parseDay(sel).getDay()]} מוגדר כיום חופש. אפשר לשנות בהגדרות.`}</div>}
             {rows.map(r => r.job ? (
               <div className="hrow" key={r.job.id}>
                 <div className="t">{hh(r.job.start)}<small>עד {hh(r.job.start + r.job.duration)}</small></div>
-                {r.job.kind === 'block' ? (
-                  <div className="slot">
-                    <JobCard job={r.job} onOpen={() => setOpen(r.job)} />
-                    <button className="quick" onClick={() => quickUnblock(r.job)} aria-label={`שחרור החסימה ב-${hh(r.job.start)}`}>שחרור</button>
-                  </div>
-                ) : (
-                  <div className="slot">
-                    <JobCard job={r.job} fav={favs.has(phoneKey(r.job.phone))} onOpen={() => r.job.status === 'pending' ? (location.hash = '#/requests') : setOpen(r.job)} />
-                    {canFinish(r.job) ? <button className="quick finish" onClick={() => setFin(r.job)} aria-label={`סיימתי את העבודה ב-${hh(r.job.start)}`}>✓<br />סיימתי</button>
-                      : !r.job.finishedAt && <button className="quick" onClick={() => setTransfer(r.job)} aria-label={`העברת העבודה ב-${hh(r.job.start)} לקולגה`}>העברה</button>}
-                  </div>
-                )}
+                <div className="slot" style={{ minHeight: Math.min(4, r.job.duration) * 62 }}>
+                  <JobCard job={r.job} fav={favs.has(phoneKey(r.job.phone))} onOpen={() => (r.job.status === 'pending' && r.job.kind !== 'block' ? (location.hash = '#/requests') : act.open(r.job))} />
+                  {r.job.kind === 'block' ? <button className="quick" onClick={() => quickUnblock(r.job)} aria-label={`שחרור החסימה ב-${hh(r.job.start)}`}>שחרור</button>
+                    : canFinish(r.job) && <button className="quick finish" onClick={() => act.finish(r.job)} aria-label={`סיימתי את העבודה ב-${hh(r.job.start)}`}>✓<br />סיימתי</button>}
+                </div>
               </div>
             ) : (
-              <div className="hrow" key={r.free}>
-                <div className={`t ${isPast(sel, r.free) ? 'past' : ''}`}>{hh(r.free)}</div>
-                {isPast(sel, r.free) ? <p className="muted" style={{ margin: '8px 0' }}>עבר</p>
-                  : <div className="slot">
-                      <button className="free" onClick={() => setAdd(r.free)}>{r.inside ? 'פנוי · הוספה' : 'מחוץ לשעות · הוספה'}</button>
-                      {r.inside && <button className="quick" onClick={() => quickBlock(r.free)} aria-label={`חסימת ${hh(r.free)}`}>חסימה</button>}
-                    </div>}
+              <div className="hrow" key={`f${r.from}`}>
+                <div className="t">{hh(r.from)}</div>
+                <div className="slot">
+                  <button className="free" onClick={() => setAdd(r)}>{r.to - r.from === 1 ? 'שעה פנויה' : r.to - r.from === 2 ? 'שעתיים פנויות' : `${r.to - r.from} שעות פנויות`}{!r.inside && ' (מחוץ לשעות העבודה)'} <b aria-hidden="true">+</b></button>
+                  {r.inside && <button className="quick" onClick={() => setAdd({ ...r, block: true })} aria-label={`חסימת זמן מ-${hh(r.from)}`}>חסימה</button>}
+                </div>
               </div>
             ))}
+            {canBlockDay && <button className="linklike block-day" onClick={() => setBlockDay(true)}>חסימת יום שלם או חופשה</button>}
           </section>
-          <aside>
+          {remind.length > 0 && <aside>
             <div className="section-title"><h2>תזכורות למחר</h2></div>
-            {remind.length ? remind.map(j => (
-              <div className="card" key={j.id}>
-                <b>{hh(j.start)} · {j.clientName || j.title}</b>
+            {remind.map(j => (
+              <details className="card remind" key={j.id}>
+                <summary><b>{hh(j.start)} · {j.clientName || j.title}</b><a className="btn" href={waLink(j.phone, reminderText(profile, j))} target="_blank" rel="noopener">שליחה בוואטסאפ</a></summary>
                 <div className="msg">{reminderText(profile, j)}</div>
-                <a className="btn pri" href={waLink(j.phone, reminderText(profile, j))} target="_blank" rel="noopener">שליחה בוואטסאפ</a>
-              </div>
-            )) : <div className="empty">אין מחר עבודות מאושרות עם טלפון.</div>}
-            <div className="brand"><Logo /></div>
-          </aside>
+              </details>
+            ))}
+          </aside>}
         </div>
       </main>
-      <AddSheet hour={add} day={sel} profile={profile} jobs={jobs} onClose={() => setAdd(null)} reload={reload} />
-      <JobSheet job={open} profile={profile} jobs={jobs} onClose={() => setOpen(null)} reload={reload} onMessage={setMsg} onCosts={j => { setOpen(null); setCosts(j); }} onFinish={j => { setOpen(null); setFin(j); }} onBill={j => { setOpen(null); bill(j); }} onTransfer={j => { setOpen(null); setTransfer(j); }}
-        onMorning={j => { setOpen(null); setMd({ job: j, who: clients.find(c => c.key === phoneKey(j.phone)) || {}, price: j.price, priceNote: j.priceNote, type: 320 }); }} />
-      <CostSheet job={costs} jobs={jobs} onClose={() => setCosts(null)} reload={reload} />
-      <FinishSheet job={fin} profile={profile} jobs={jobs} onClose={() => setFin(null)} reload={reload} onBill={bill} />
-      <MorningDoc req={md} profile={profile} reload={reload} onClose={() => setMd(null)} onMessage={setMsg} />
-      <TransferSheet job={transfer} profile={profile} setProfile={setProfile} onClose={() => setTransfer(null)} reload={reload} />
-      <MessageSheet msg={msg} onClose={() => setMsg(null)} />
+      <AddSheet add={add} day={sel} profile={profile} jobs={jobs} onClose={() => setAdd(null)} reload={reload} />
       <BlockDaysSheet open={blockDay} from={sel} profile={profile} jobs={jobs} onClose={() => setBlockDay(false)} reload={reload} />
+      {act.sheets}
     </>
   );
 }
 
 export function JobCard({ job, onOpen, fav }) {
   const cls = job.kind === 'block' ? 'block' : job.status === 'pending' ? 'pending' : job.finishedAt ? `fin-${finishState(job)}` : '';
-  const tag = job.kind === 'block' ? 'חסום' : job.status === 'pending' ? 'ממתין לאישור' : job.finishedAt ? FINISH_LABEL[finishState(job)] : 'מאושר';
+  const tag = job.kind === 'block' ? 'חסום' : job.status === 'pending' ? (job.quoteStatus === 'sent' ? 'מחכה ללקוח' : 'מחכה לאישור שלך') : job.finishedAt ? FINISH_LABEL[finishState(job)] : '';
   return (
     <button className={`job ${cls}`} onClick={onOpen}>
-      <h3>{fav && <span aria-label="לקוח מועדף">⭐ </span>}{job.kind !== 'block' && <span aria-hidden="true">{catIcon(categoryOf(job))} </span>}{job.title || job.note || (job.kind === 'block' ? 'זמן חסום' : 'פנייה מלקוח')}<span className="tag">{tag}</span></h3>
+      <h3>{fav && <span aria-label="לקוח מועדף">⭐ </span>}{job.kind !== 'block' && <span aria-hidden="true">{catIcon(categoryOf(job))} </span>}{job.title || job.note || (job.kind === 'block' ? 'זמן חסום' : 'פנייה מלקוח')}{tag && <span className="tag">{tag}</span>}</h3>
       {(job.clientName || job.phone) && <p>{[job.clientName, job.phone].filter(Boolean).join(' · ')}</p>}
       {job.address && <p>{job.address}</p>}
       {job.attachments?.length > 0 && <p>📎 {job.attachments.length === 1 ? (job.attachments[0].type === 'video' ? 'סרטון מצורף' : 'תמונה מצורפת') : `${job.attachments.length} קבצים מצורפים`}</p>}
@@ -169,32 +135,47 @@ export function JobCard({ job, onOpen, fav }) {
   );
 }
 
-function AddSheet({ hour, day, profile, jobs, onClose, reload }) {
+// Adds to the calendar. add: { from, to, block } = free hours clicked on the given day;
+// { any: 'job' | 'quote' | 'bill' } = from the + button, where the day is chosen too. A bill is for work already done, so it looks back.
+const ANY = { job: ['עבודה חדשה', 'שמירה ביומן'], quote: ['הצעת מחיר ללקוח חדש', 'המשך להצעה'], bill: ['חשבונית על עבודה שלא ביומן', 'המשך לחשבונית'] };
+export const AddSheet = p => (p.add ? <AddForm key={`${p.day}-${p.add.any || p.add.from}-${!!p.add.block}`} {...p} /> : <Sheet open={false} onClose={p.onClose} />);  // a clean form each time
+function AddForm({ add, day: given, profile, jobs, onClose, onSaved, reload }) {
   const toast = useToast();
-  const [f, setF] = useState({});
-  useEffect(() => { if (hour !== null) setF({ kind: 'job', title: '', clientName: '', phone: '', address: '', duration: 1 }); }, [hour]);
-  if (hour === null) return <Sheet open={false} onClose={onClose} />;
-  const max = Math.max(1, room({ hours: { [parseDay(day).getDay()]: [hour, 24] } }, jobs, day, hour));
+  const any = add.any;
+  // the free hours of a day: past ones for a bill, coming ones otherwise
+  const open = k => {
+    if (!any) return Array.from({ length: add.to - add.from }, (_, i) => add.from + i);
+    const [a, b] = any === 'bill' ? [6, 22] : hoursFor(profile, k) || [8, 18];
+    return Array.from({ length: b - a }, (_, i) => a + i).filter(h => (any === 'bill') === isPast(k, h) && !overlaps(jobs, k, h, 1));
+  };
+  const days = Array.from({ length: 30 }, (_, i) => addDays(today(), any === 'bill' ? -i : i)).filter(k => !any || ((any === 'bill' || hoursFor(profile, k)) && open(k).length));
+  const [day, setDay] = useState(() => (any && days[0]) || given), [busy, setBusy] = useState(false);
+  const [f, setF] = useState(() => ({ kind: add.block ? 'block' : 'job', title: '', clientName: '', phone: '', address: '', duration: 1, start: open(day)[0] ?? 8 }));
+  const hours = open(day), start = +f.start;
+  let max = 1; while (max < 12 && start + max < 24 && !overlaps(jobs, day, start + max, 1)) max++;
   const set = k => e => setF({ ...f, [k]: e.target.value });
   const save = async e => {
     e.preventDefault();
-    const duration = +f.duration;
-    if (overlaps(jobs, day, hour, duration)) { toast('השעות האלה כבר תפוסות'); return; }
+    const duration = Math.min(max, +f.duration);
+    if (any && any !== 'job' && !f.clientName.trim()) { toast('צריך שם לקוח'); return; }
+    if (overlaps(jobs, day, start, duration)) { toast('השעות האלה כבר תפוסות'); return; }
+    setBusy(true);
     try {
-      await store.saveJob({ day, start: hour, duration, kind: f.kind, status: 'approved', title: f.title.trim() || (f.kind === 'block' ? 'זמן חסום' : 'עבודה'),
+      const j = await store.saveJob({ day, start, duration, kind: f.kind, status: any === 'quote' ? 'pending' : 'approved', title: f.title.trim() || (f.kind === 'block' ? 'זמן חסום' : 'עבודה'),
         ...(f.kind === 'job' ? { clientName: f.clientName.trim(), phone: f.phone.trim(), address: f.address.trim() } : {}) });
-      reload(); onClose(); toast('נוסף ליומן. השעות האלה כבר לא פנויות ללקוחות.');
-    } catch (err) { toast(err.message || 'השמירה נכשלה'); }
+      reload(); onClose(); toast(any === 'quote' ? 'נשמר בבקשות, והשעה שמורה ללקוח' : 'נוסף ליומן. השעות האלה כבר לא פנויות ללקוחות.');
+      onSaved?.(j);
+    } catch (err) { toast(err.message || 'השמירה נכשלה'); setBusy(false); }
   };
   return (
     <Sheet open onClose={onClose} label="הוספה ליומן">
       <form onSubmit={save}>
-        <h3>הוספה ליומן</h3>
-        <p className="muted" style={{ margin: '4px 0 0' }}>{dayLabel(day)}, משעה {hh(hour)}</p>
-        <div className="seg" role="radiogroup">
+        <h3>{any ? ANY[any][0] : 'הוספה ליומן'}</h3>
+        {!any && <p className="muted" style={{ margin: '4px 0 0' }}>{dayLabel(day)}</p>}
+        {(!any || any === 'job') && <div className="seg" role="radiogroup">
           <label><input type="radio" name="kind" checked={f.kind === 'job'} onChange={() => setF({ ...f, kind: 'job' })} />עבודה</label>
           <label><input type="radio" name="kind" checked={f.kind === 'block'} onChange={() => setF({ ...f, kind: 'block' })} />חסימת זמן</label>
-        </div>
+        </div>}
         <label htmlFor="a-title">{f.kind === 'block' ? 'סיבה' : 'מה עושים'}</label>
         <input id="a-title" value={f.title || ''} onChange={set('title')} placeholder={f.kind === 'block' ? 'למשל: זמן אישי' : 'למשל: החלפת שקעים'} />
         {f.kind === 'job' && <>
@@ -202,11 +183,14 @@ function AddSheet({ hour, day, profile, jobs, onClose, reload }) {
           <label htmlFor="a-phone">טלפון</label><input id="a-phone" type="tel" inputMode="tel" value={f.phone || ''} onChange={set('phone')} />
           <label htmlFor="a-addr">כתובת</label><input id="a-addr" value={f.address || ''} onChange={set('address')} />
         </>}
-        <label htmlFor="a-dur">משך</label>
-        <select id="a-dur" value={f.duration || 1} onChange={set('duration')}>
-          {Array.from({ length: Math.min(max, 12) }, (_, i) => i + 1).map(n => <option key={n} value={n}>{durText(n)}, עד {hh(hour + n)}</option>)}
-        </select>
-        <div className="row-gap"><button className="pri" type="submit">שמירה</button><button type="button" onClick={onClose}>ביטול</button></div>
+        {any && <><label htmlFor="a-day">{any === 'quote' ? 'מועד מתוכנן' : 'יום'}</label>
+          <select id="a-day" value={day} onChange={e => { setDay(e.target.value); setF({ ...f, start: open(e.target.value)[0], duration: 1 }); }}>{days.map(k => <option key={k} value={k}>{k === today() ? 'היום, ' : ''}{dayLabel(k)}</option>)}</select></>}
+        <div className="two">
+          <div><label htmlFor="a-start">משעה</label><select id="a-start" value={start} onChange={e => setF({ ...f, start: e.target.value, duration: 1 })}>{hours.map(h => <option key={h} value={h}>{hh(h)}</option>)}</select></div>
+          <div><label htmlFor="a-dur">משך</label><select id="a-dur" value={Math.min(max, +f.duration || 1)} onChange={set('duration')}>
+            {Array.from({ length: max }, (_, i) => i + 1).map(n => <option key={n} value={n}>{durText(n)}, עד {hh(start + n)}</option>)}</select></div>
+        </div>
+        <div className="row-gap"><button className="pri" type="submit" disabled={busy}>{any ? ANY[any][1] : 'שמירה'}</button><button type="button" onClick={onClose}>ביטול</button></div>
       </form>
     </Sheet>
   );
