@@ -59,11 +59,17 @@ const NOTIFY_ = true;
 
 // מריצים פעם אחת: מתחילים מחדש מ-${fromYear}/01/01, מתזמנים ריצה כל יום ב-20:00 (גוגל מריץ עד רבע שעה לפני או אחרי), ומושכים.
 function setup() {
+  PropertiesService.getScriptProperties().deleteProperty('ready');
+  importInvoices();
+}
+// ההכנה נעשית לבד בריצה הראשונה של הקוד הזה, גם כשהיא מתחילה מהכפתור במערכת
+const READY_ = '20:00 v1';
+function prepare_() {
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   const props = PropertiesService.getScriptProperties();
   props.deleteProperty('since'); props.deleteProperty('start'); props.deleteProperty('tried'); props.deleteProperty('dead'); props.deleteProperty('linked');
   ScriptApp.newTrigger('importInvoices').timeBased().everyDays(1).atHour(20).nearMinute(0).inTimezone('Asia/Jerusalem').create();
-  importInvoices();
+  props.setProperty('ready', READY_);
 }
 
 // מתחילים מחדש מהמייל הראשון (למשל אחרי תקלה). קבצים שכבר נשלחו לא נשלחים שוב.
@@ -310,6 +316,7 @@ function importInvoices() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(500)) { console.log('כבר יש ריצה שעובדת עכשיו'); return null; }
   try {
+    if (PropertiesService.getScriptProperties().getProperty('ready') !== READY_) prepare_();
     const r = importAll_();
     PropertiesService.getScriptProperties().setProperty('last', JSON.stringify(r));
     return r;
