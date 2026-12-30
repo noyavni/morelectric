@@ -79,9 +79,9 @@ function Owner({ page, sub }) {
   const props = { sub, profile, jobs, clients, reload, setProfile, news, files, onFiles: setFiles };
   const screens = { today: Today, money: Money, profit: Profit, calendar: Calendar, requests: Requests, invoices: Invoices, compare: CompareScreen, prices: PriceList, clients: Clients, settings: Settings };
   const at = !screens[page] ? 'today' : page === 'clients' && sub === 'owed' ? 'owed' : page, Screen = screens[page] || Today;
-  // On a phone: four places and the + between them. On a computer there is room for every screen, so the rest join the side bar.
+  // Four places and the + between them; the other screens belong to one of the four. The same bar on a phone and on a computer.
   const under = { owed: 'money', invoices: 'money', profit: 'money', compare: 'money', prices: 'money', clients: 'today', settings: 'today' };
-  const link = (id, label, icon, n, wide) => <a key={id} href={`#/${id === 'today' ? '' : id === 'owed' ? 'clients/owed' : id}`} className={[wide && 'wide', at === id && 'on', under[at] === id && 'near'].filter(Boolean).join(' ')} aria-current={at === id ? 'page' : undefined}>
+  const link = (id, label, icon, n) => <a key={id} href={`#/${id === 'today' ? '' : id === 'owed' ? 'clients/owed' : id}`} className={[at === id && 'on', under[at] === id && 'near'].filter(Boolean).join(' ')} aria-current={at === id ? 'page' : undefined}>
     <Icon name={icon} /><span>{label}</span>{n > 0 && <i className="badge">{n}</i>}</a>;
   return (
     <div className="app">
@@ -90,19 +90,11 @@ function Owner({ page, sub }) {
       <FaceOffer />
       <Screen {...props} />
       <nav className="nav" aria-label="ניווט">
-        <div className="nav-brand"><LogoMark size={40} /><b>MOR ELECTRIC</b></div>
         {link('today', 'בית', 'home')}
         {link('calendar', 'יומן', 'cal')}
         <Plus {...props} />
         {link('requests', 'בקשות', 'inbox', pending)}
         {link('money', 'כסף', 'coin', news.items.length)}
-        {link('owed', 'מי חייב לי', 'people', 0, true)}
-        {link('invoices', 'חשבוניות', 'doc', news.items.length, true)}
-        {link('profit', 'רווח לעבודה', 'chart', 0, true)}
-        {link('prices', 'מחירון', 'tag', 0, true)}
-        {link('compare', 'השוואה', 'scale', 0, true)}
-        {link('clients', 'לקוחות', 'people', 0, true)}
-        {link('settings', 'הגדרות', 'gear', 0, true)}
       </nav>
     </div>
   );

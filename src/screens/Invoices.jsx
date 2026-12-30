@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { zipSync } from 'fflate';
 import * as store from '../store.js';
+import { PULL_KEY, checkPull, isPullUrl, pullNow } from '../pullNow.js';
 import { Sheet, copy, useToast } from '../components.jsx';
 import { readInvoicePdf } from '../pdf.js';
 import { yearReport, reportCsv, reportPdf, shareFile } from '../report.js';
@@ -173,7 +174,7 @@ export default function Invoices({ profile, news, sub, files, onFiles }) {
         </div>}
         <div className="card inbox">
           <h2 style={{ marginTop: 0 }}>משיכה מה-Gmail</h2>
-          <GmailSetup profile={profile} />
+          <PullNow profile={profile} url={rules[PULL_KEY]?.name || ''} count={raw.length} onSaved={u => setRules(r => ({ ...r, [PULL_KEY]: { name: u } }))} refresh={async () => { await load(); news.check?.(); }} />
           {addr && <>
             <button className="linklike small" onClick={() => setHowTo(!howTo)} aria-expanded={howTo}>או: כתובת להעברת מיילים</button>
             {howTo && <><div className="linkbox"><code dir="ltr">{addr}</code></div><button onClick={() => copy(addr, toast)}>העתקת הכתובת</button></>}
@@ -476,16 +477,53 @@ function RenameSender({ name, items, onDone }) {
   );
 }
 
+// One press brings in everything that has not come in yet from Gmail. Not pressed: the same script runs by itself at 20:00.
+function PullNow({ profile, url, count, onSaved, refresh }) {
+  const toast = useToast(), [busy, setBusy] = useState(false), [setup, setSetup] = useState(false), [msg, setMsg] = useState(null);
+  const now = useRef(count), gone = useRef(false); now.current = count;
+  useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
+  const pull = async () => {
+    if (!url) { setSetup(true); setMsg({ t: 'צריך לחבר את הכפתור פעם אחת. ההוראות כאן למטה.' }); return; }
+    const before = count; setBusy(true); setMsg(null);
+    try {
+      const r = await pullNow(url, profile?.inboxToken || await store.ensureInboxToken(), refresh, () => gone.current);
+      if (gone.current) return;
+      await refresh(); await new Promise(x => setTimeout(x, 100));
+      const n = Math.max(0, now.current - before);
+      setMsg({ ok: true, t: (n === 0 ? 'אין חשבוניות חדשות במייל. הכול כבר במערכת.' : n === 1 ? 'נכנסה חשבונית אחת.' : `נכנסו ${n} חשבוניות.`) + (r.more || r.busy ? ' הסקריפט עוד ממשיך לבד.' : '') });
+    } catch (e) { if (!gone.current) setMsg({ t: e.message || 'המשיכה נכשלה' }); }
+    if (!gone.current) setBusy(false);
+  };
+  return (
+    <>
+      <button className="pri pull" onClick={pull} disabled={busy}>{busy ? 'מושך חשבוניות מהמייל…' : 'משיכת חשבוניות עכשיו'}</button>
+      {busy ? <p className="muted small" role="status">זה יכול לקחת כמה דקות. אפשר לסגור, המשיכה תמשיך לבד.</p> : msg && <p className={msg.ok ? 'pull-ok' : 'err'} role="status">{msg.t}</p>}
+      <p className="muted small" style={{ margin: '6px 0' }}>גם בלי ללחוץ, החשבוניות נכנסות לבד כל יום ב-20:00, ומייל סיכום מגיע אליך.</p>
+      {store.mode === 'local' && <p className="demo-note">מצב הדגמה: הקבצים כאן הם דוגמאות. באתר האמיתי הסקריפט מכיל את המפתח הפרטי שלך.</p>}
+      <GmailSetup profile={profile} open={setup} setOpen={setSetup} url={url} onSaved={u => { onSaved(u); setMsg({ ok: true, t: 'הכפתור מחובר. לוחצים, והחשבוניות נכנסות.' }); toast('הכפתור מחובר'); }} />
+    </>
+  );
+}
+
 // Step by step: the owner's own Google Apps Script reads Gmail (read-only) and sends the PDFs here.
-function GmailSetup({ profile }) {
+function GmailSetup({ profile, open, setOpen, url, onSaved }) {
   const toast = useToast();
-  const [open, setOpen] = useState(false);
+  const [run, setRun] = useState(url), [checking, setChecking] = useState(false), [runErr, setRunErr] = useState('');
+  const saveRun = async () => {
+    const u = run.trim(); setRunErr('');
+    if (!isPullUrl(u)) { setRunErr('הכתובת צריכה להתחיל ב-https://script.google.com/macros/s/ ולהסתיים ב-/exec'); return; }
+    setChecking(true);
+    try { await checkPull(u, token); await store.saveSupplierRules([PULL_KEY], { name: u, topic: '', kind: '' }); setOpen(false); onSaved(u); }
+    catch (e) { setRunErr(e.message || 'השמירה נכשלה'); }
+    setChecking(false);
+  };
   const [all, setAll] = useState(false);
   const [fromYear, setFromYear] = useState(2026);
   const [token, setToken] = useState(profile?.inboxToken || '');
   const [err, setErr] = useState('');
-  const start = async () => {
-    setOpen(!open); setErr('');
+  useEffect(() => { if (open) prepare(); }, [open]); // eslint-disable-line
+  const prepare = async () => {
+    setErr('');
     if (!token) { try { setToken(await store.ensureInboxToken()); } catch (e) { setErr(e.message || 'לא הצלחנו להכין מפתח'); } }
   };
   const [fnUrl, setFnUrl] = useState(() => localStorage.getItem('gmail-fn-url') || '');
@@ -495,9 +533,7 @@ function GmailSetup({ profile }) {
   if (all) code = code.replace(GMAIL_QUERY, 'has:attachment filename:pdf -subject:"הצעת מחיר"');
   return (
     <>
-      <p className="muted small" style={{ margin: '4px 0' }}>החשבוניות מה-Gmail נכנסות לכאן לבד, כל יום ב-20:00, ומייל סיכום מגיע אליך.</p>
-      {store.mode === 'local' && <p className="demo-note">מצב הדגמה: הקבצים כאן הם דוגמאות. באתר האמיתי הסקריפט מכיל את המפתח הפרטי שלך.</p>}
-      <button className={open ? '' : 'pri'} onClick={start} aria-expanded={open}>{open ? 'הסתרת ההוראות' : 'חיבור ה-Gmail שלי'}</button>
+      <button className="linklike small" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'הסתרת ההוראות' : 'הגדרות החיבור ל-Gmail'}</button>
       {open && <p className="muted small" style={{ margin: '10px 0 4px' }}>סקריפט קטן בתוך חשבון ה-Google שלך קורא את המיילים (בלי לשנות או למחוק אף מייל), מוצא חשבוניות PDF ומכניס אותן לכאן כל יום ב-20:00. בפעם הראשונה הוא מושך את כל החשבוניות מינואר וממשיך לבד עד שסיים. הוא נותן לכל קובץ את שם העסק לפי אותם כללים כמו כאן, מדלג על קבצים כפולים ועל הצעות מחיר, ושולח לך מייל סיכום כשנכנסו חשבוניות חדשות.</p>}
       {err && <p className="err" role="alert">{err}</p>}
       {open && !token && !err && <p className="muted small">מכין מפתח…</p>}
@@ -515,14 +551,20 @@ function GmailSetup({ profile }) {
           <input id="gq-url" dir="ltr" placeholder={store.importUrl()} value={fnUrl} onChange={e => setUrl(e.target.value)} style={{ marginTop: 6 }} aria-invalid={!urlOk} />
           {!urlOk && <span className="err">זו לא כתובת של פונקציה ב-Supabase. היא צריכה להתחיל ב-https:// ולהכיל /functions/v1/</span>}
           {fnUrl && urlOk && <span className="muted"> ✓ הכתובת תיכנס לקוד לבד, לא צריך לשנות כלום בקוד.</span>}</li>
-        <li>פותחים את <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> כשמחוברים לחשבון ה-Gmail שלך. נפתח פרויקט חדש.</li>
+        <li>פותחים את <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> כשמחוברים לחשבון ה-Gmail שלך, ונפתח פרויקט חדש. כבר יש לך סקריפט? פותחים אותו מתוך <a href="https://script.google.com/home" target="_blank" rel="noopener">הרשימה שלך</a>.</li>
         <li>בקובץ <b dir="ltr">Code.gs</b> מוחקים הכול ומדביקים את הקוד:
           <div className="row-gap" style={{ marginTop: 6 }}><button type="button" className="pri" onClick={() => copy(code, toast)}>העתקת הקוד</button></div></li>
         <li>כדי שהגישה תהיה לקריאה בלבד: ⚙️ <b>Project Settings</b> ← מסמנים <b dir="ltr">Show "appsscript.json" manifest file in editor</b>. חוזרים לעורך, פותחים את <b dir="ltr">appsscript.json</b>, מוחקים הכול ומדביקים:
           <div className="row-gap" style={{ marginTop: 6 }}><button type="button" onClick={() => copy(gmailManifest, toast)}>העתקת ההגדרות</button></div></li>
         <li>שומרים (💾), בוחרים למעלה את הפונקציה <b dir="ltr">setup</b> ולוחצים <b dir="ltr">Run</b>.</li>
         <li>Google יבקש אישור: <b dir="ltr">Review permissions</b> ← בוחרים את החשבון. אם מופיע "Google hasn’t verified this app", זה בגלל שזה סקריפט שלך: <b dir="ltr">Advanced</b> ← <b dir="ltr">Go to … (unsafe)</b> ← <b dir="ltr">Allow</b>. ההרשאות: קריאת מיילים, שליחה למערכת, הרצה מתוזמנת ושליחת מייל סיכום אליך בלבד.</li>
-        <li>זהו. בתחתית מופיע כמה קבצים נכנסו. אם יש הרבה מיילים, הסקריפט ממשיך לבד אחרי דקה עד שסיים, ואחר כך רץ לבד כל יום ב-20:00. כשנכנסות חשבוניות חדשות יגיע אליך מייל סיכום.</li>
+        <li>בתחתית מופיע כמה קבצים נכנסו. אם יש הרבה מיילים, הסקריפט ממשיך לבד אחרי דקה עד שסיים, ואחר כך רץ לבד כל יום ב-20:00. כשנכנסות חשבוניות חדשות יגיע אליך מייל סיכום.</li>
+        <li><b>חיבור הכפתור "משיכת חשבוניות עכשיו"</b> (פעם אחת): למעלה מימין לוחצים <b dir="ltr">Deploy</b> ← <b dir="ltr">New deployment</b>. ליד <b dir="ltr">Select type</b> לוחצים ⚙️ ובוחרים <b dir="ltr">Web app</b>. ב-<b dir="ltr">Execute as</b> בוחרים <b dir="ltr">Me</b>, וב-<b dir="ltr">Who has access</b> בוחרים <b dir="ltr">Anyone</b>, ולוחצים <b dir="ltr">Deploy</b>. הסקריפט עונה רק למפתח הפרטי שלך.</li>
+        <li>מעתיקים את הכתובת שמופיעה תחת <b dir="ltr">Web app URL</b> ומדביקים כאן:
+          <input id="gq-run" dir="ltr" placeholder="https://script.google.com/macros/s/…/exec" value={run} onChange={e => setRun(e.target.value)} style={{ marginTop: 6 }} aria-label="כתובת הסקריפט" />
+          {runErr && <p className="err" role="alert">{runErr}</p>}
+          <div className="row-gap" style={{ marginTop: 6 }}><button type="button" className="pri" onClick={saveRun} disabled={checking || !run.trim()}>{checking ? 'בודק…' : 'חיבור הכפתור'}</button></div></li>
+        <li>בפעם הבאה שמחליפים את הקוד: אחרי השמירה לוחצים <b dir="ltr">Deploy</b> ← <b dir="ltr">Manage deployments</b> ← ✏️ ← <b dir="ltr">New version</b> ← <b dir="ltr">Deploy</b>. הכתובת נשארת אותה כתובת.</li>
       </ol>}
     </>
   );

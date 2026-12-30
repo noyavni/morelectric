@@ -293,7 +293,30 @@ function continueImport() {
   importInvoices();
 }
 
+// כפתור "משיכת חשבוניות עכשיו" במערכת. עובד אחרי Deploy ← New deployment ← Web app, ורק עם המפתח הפרטי שלך.
+function doPost(e) {
+  let q = {}; try { q = JSON.parse(e.postData.contents); } catch (x) {}
+  const out = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+  if (!TOKEN_ || q.key !== TOKEN_) return out({ error: 'key' });
+  if (q.run) { const r = importInvoices(); return out(r || { busy: true }); }
+  let last = {}; try { last = JSON.parse(PropertiesService.getScriptProperties().getProperty('last') || '{}'); } catch (x) {}
+  const lock = LockService.getScriptLock(), free = lock.tryLock(0);
+  if (free) lock.releaseLock();
+  return out(Object.assign({ ok: true }, last, { busy: !free }));
+}
+
+// ריצה אחת בכל רגע: לחיצה על הכפתור בזמן הריצה של 20:00 לא מכניסה שום חשבונית פעמיים
 function importInvoices() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(500)) { console.log('כבר יש ריצה שעובדת עכשיו'); return null; }
+  try {
+    const r = importAll_();
+    PropertiesService.getScriptProperties().setProperty('last', JSON.stringify(r));
+    return r;
+  } finally { lock.releaseLock(); }
+}
+
+function importAll_() {
   const props = PropertiesService.getScriptProperties();
   const since = props.getProperty('since');
   let start = Number(props.getProperty('start') || 0);
@@ -347,7 +370,7 @@ function importInvoices() {
   }
   saveSeen_(seen); saveRec_(rec);
   // חשבונות בלי קובץ: עוברים ללשונית "לטיפול", ומי שיש לו קישור לחשבונית יורד לבד ונכנס למערכת
-  let bare = [];
+  let bare = [], rest = more;
   if (!more && !stop) try {
     const found = noFile_(began + 4 * 60 * 1000), closed = {}, down = {};
     let later = !!found.cut;
@@ -378,7 +401,7 @@ function importInvoices() {
     }
     if (handled) { tell_('linked', found.filter(x => x.over && !x.done)); tell_('nofile', found.filter(x => (x.got || closed[x.id]) && !x.mailed)); } // ירד או טופל: אין על מה להתריע
     bare = found.filter(x => !x.mailed && !x.got && !x.wait && !closed[x.id]);
-    if (later) { ScriptApp.newTrigger('continueImport').timeBased().after(60 * 1000).create(); console.log('יש עוד קישורים: ממשיך לבד בעוד דקה'); }
+    if (later) { rest = true; ScriptApp.newTrigger('continueImport').timeBased().after(60 * 1000).create(); console.log('יש עוד קישורים: ממשיך לבד בעוד דקה'); }
     saveSeen_(seen); saveRec_(rec);
   } catch (e) { console.log('הטיפול בחשבונות בלי קובץ לא הושלם: ' + e.message); }
   if (more) ScriptApp.newTrigger('continueImport').timeBased().after(60 * 1000).create();
@@ -389,6 +412,7 @@ function importInvoices() {
   console.log('חשבוניות חדשות: ' + saved + ' · כבר היו במערכת: ' + dup + (skipped ? ' · לא חשבוניות (הצעות מחיר, הזמנות): ' + skipped : '') + (failed ? ' · נכשלו: ' + failed : '') + (more ? ' · יש עוד מיילים: ממשיך לבד בעוד דקה' : ' · סיים'));
   if (NOTIFY_ && (saved || failed || stop || late.length || bare.length) && notify_(fresh, failed, stop, more, late, bare) && bare.length)
     tell_('nofile', bare);
+  return { saved: saved, failed: failed, stop: stop, more: rest, at: new Date().toISOString() };
 }
 
 // מייל סיכום אליך בלבד
@@ -464,5 +488,6 @@ export const gmailManifest = `{
     "https://www.googleapis.com/auth/script.scriptapp",
     "https://www.googleapis.com/auth/script.send_mail",
     "https://www.googleapis.com/auth/userinfo.email"
-  ]
+  ],
+  "webapp": { "executeAs": "USER_DEPLOYING", "access": "ANYONE_ANONYMOUS" }
 }`;
