@@ -5,7 +5,7 @@
 // with the owner's private key. Once a day; the first run takes everything from January of the chosen year, and continues
 // on its own a minute later until it is done. When new invoices came in (or something failed) it emails the owner a summary.
 
-export const GMAIL_QUERY = 'has:attachment filename:pdf (חשבונית OR "חשבונית מס" OR "חשבונית זיכוי" OR קבלה OR חשבון OR "חשבון חשמל" OR "חשבון מים" OR "דרישת תשלום" OR invoice OR receipt OR bill OR ארנונה OR עירייה OR עיריית OR "מועצה מקומית" OR "מועצה אזורית" OR "שובר תשלום" OR שובר OR "תאגיד מים" OR "תאגיד המים" OR "חשבון תקופתי" OR "צריכת מים" OR from:iec.co.il OR from:mei-sharon.co.il) -subject:"הצעת מחיר" -subject:"תעודת משלוח" -subject:"דוח הכנסות"';
+export const GMAIL_QUERY = 'has:attachment filename:pdf (חשבונית OR "חשבונית מס" OR "חשבונית זיכוי" OR קבלה OR חשבון OR "חשבון חשמל" OR "חשבון מים" OR "דרישת תשלום" OR invoice OR receipt OR bill OR ארנונה OR עירייה OR עיריית OR "מועצה מקומית" OR "מועצה אזורית" OR "שובר תשלום" OR שובר OR "תאגיד מים" OR "תאגיד המים" OR "חשבון תקופתי" OR "צריכת מים" OR from:iec.co.il OR from:mei-sharon.co.il OR מסמך OR מסמכים) -subject:"הצעת מחיר" -subject:פרסום -subject:פרסומי -subject:"תעודת משלוח" -subject:"דוח הכנסות"';
 
 // Bills that came without a PDF: only a link to the supplier's site, or a file that was dropped when the email was forwarded.
 export const NOFILE_QUERY = 'subject:(חשבונית OR החשבונית OR "פירוט חשבון" OR "החשבון שלך" OR שובר OR ארנונה OR "חשבון מים" OR "חשבון חשמל") -filename:pdf -from:me -category:promotions -subject:"הצעת מחיר"';
@@ -61,7 +61,7 @@ const NOTIFY_ = true;
 function setup() {
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   const props = PropertiesService.getScriptProperties();
-  props.deleteProperty('since'); props.deleteProperty('start'); props.deleteProperty('tried'); props.deleteProperty('dead');
+  props.deleteProperty('since'); props.deleteProperty('start'); props.deleteProperty('tried'); props.deleteProperty('dead'); props.deleteProperty('linked');
   ScriptApp.newTrigger('importInvoices').timeBased().everyDays(1).atHour(6).inTimezone('Asia/Jerusalem').create();
   importInvoices();
 }
@@ -150,6 +150,7 @@ function checkRecurring() {
 // ספק שמבקש קוד, ת.ז. או כניסה: החשבון נשאר בלשונית "לטיפול". אפשר להוסיף שורות.
 const LINKS_ = [
   /https:\\/\\/api\\.morning\\.co\\/communication\\/t\\/[\\w-]+\\.0\\.[\\w-]+/i,
+  /https:\\/\\/www\\.greeninvoice\\.co\\.il\\/api\\/v1\\/documents\\/download\\?d=[\\w%.~+=-]+/i,
   /https:\\/\\/(?:www\\.)?invoice-one\\.com\\/ViewerNew\\/pages\\/Y_GreeViewer_document\\/\\w+/i,
   /https?:\\/\\/clm\\.co\\.il\\/L\\/\\?[\\w&=;-]+/i,
   /https:\\/\\/api\\.rivhit\\.co\\.il\\/pdf\\/FileService\\.svc\\/GetDocument\\/[\\w\\/-]+/i,
@@ -273,7 +274,7 @@ function noFile_(until, all) {
       if (file && GmailApp.search('has:attachment filename:"' + file.replace(/"/g, '') + '"', 0, 1).length) continue; // הקובץ הגיע במייל אחר
       const url = file ? '' : linkOf_(m);
       if (!file && !url && !/https?:/.test(body)) continue;
-      out.push({ id: id, url: url, done: !!linked[id], tryIt: !!url && !linked[id] && !(tries[id] >= 9), from: from, at: m.getDate().toISOString(), when: m.getDate(), mailed: !!mailed[id], inApp: !!inApp[id], file: file, day: Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'yyyy-MM-dd'), date: Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'dd/MM/yyyy'), name: name, subject: subject.replace(/^((Fwd|FW|RE): ?)+/i, ''), lost: !!file, link: t.getPermalink() });
+      out.push({ id: id, url: url, done: !!linked[id], tryIt: !!url && !linked[id] && !(tries[id] >= 9), tries: tries[id] || 0, from: from, at: m.getDate().toISOString(), when: m.getDate(), mailed: !!mailed[id], inApp: !!inApp[id], file: file, day: Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'yyyy-MM-dd'), date: Utilities.formatDate(m.getDate(), 'Asia/Jerusalem', 'dd/MM/yyyy'), name: name, subject: subject.replace(/^((Fwd|FW|RE): ?)+/i, ''), lost: !!file, link: t.getPermalink() });
     }
     if (threads.length < 50) break;
   }
@@ -348,16 +349,18 @@ function importInvoices() {
   // חשבונות בלי קובץ: עוברים ללשונית "לטיפול", ומי שיש לו קישור לחשבונית יורד לבד ונכנס למערכת
   let bare = [];
   if (!more && !stop) try {
-    const found = noFile_(began + 4 * 60 * 1000), closed = {};
+    const found = noFile_(began + 4 * 60 * 1000), closed = {}, down = {};
     let later = !!found.cut;
     const handled = found.length ? sendBills_(found.slice(0, 200)) : [];
     (handled || []).forEach(id => { closed[id] = 1; });
     if (!handled) console.log('הורדה מקישורים תתחיל אחרי עדכון הפונקציה invoices-import ב-Supabase.');
-    else for (const x of found) {
+    // קודם מה שעוד לא נוסה, ואתר שלא עונה נבדק פעם אחת בריצה: כך הוא לא מעכב את כל השאר
+    else for (const x of found.slice().sort((a, b) => a.tries - b.tries)) {
       if (closed[x.id] || !x.tryIt) { x.over = 1; continue; } // כבר טופל במערכת, או שאין קישור לחשבונית
       if (Date.now() - began > 5 * 60 * 1000) { later = true; x.wait = 1; continue; }
+      if (down[host_(x.url)]) { x.why = down[host_(x.url)]; continue; }
       const got = getPdf_(x.url);
-      if (!got.files) { x.why = got.why; tell_(got.soft ? 'tried' : 'dead', [x]); // תקלה זמנית: מנסים עד 9 פעמים. אחרת לא מנסים שוב
+      if (!got.files) { x.why = got.why; if (got.why === 'האתר לא ענה') down[host_(x.url)] = got.why; tell_(got.soft ? 'tried' : 'dead', [x]); // תקלה זמנית: מנסים עד 9 פעמים. אחרת לא מנסים שוב
         console.log('✗ ' + x.date + ' ' + x.name + ': ' + got.why); continue; }
       let bad = '';
       for (let i = 0; i < got.files.length && !bad; i++) {
