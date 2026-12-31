@@ -112,3 +112,46 @@ export function parseTable(pages) {
   });
   return out;
 }
+
+// ---------- Delivery notes ----------
+// A line of a delivery note, or of a monthly invoice that says on every line which note it came from. A note may have no prices,
+// so a line is also read by its catalogue number and the quantity under the "כמות" title. price = for one unit, after the discount.
+const DOC = /(?<![A-Z0-9])[A-Z]{2}\d{8,}(?!\d)/g;
+const textOf = row => row.words.map(w => w.s).join(' ');
+function goodsRow(row, titles) {
+  const words = row.words.map(w => ({ ...w, s: w.s.replace(/^(\d[\d,.]*)-$/, '-$1') })), note = textOf(row).match(DOC)?.[0] || '';
+  const rest = words.filter(w => !DOC.test(w.s) || (DOC.lastIndex = 0)); DOC.lastIndex = 0;
+  const r = parseItemRow({ ...row, words: rest }, titles);
+  if (r) return { note, sku: r.sku, desc: r.desc, qty: r.qty, uom: r.uom, price: r.total / r.qty, list: r.unit, total: r.total, sure: r.sure };
+  const v = w => { const c = w.s.replace(/[₪%]/g, ''); return NUM.test(c) ? Number(c.replace(/,/g, '')) : NaN; };
+  const closest = (kinds, max, not = []) => rest.filter(w => !not.includes(w) && !isNaN(v(w)) && near(w, titles, ...kinds) < max).sort((a, b) => near(a, titles, ...kinds) - near(b, titles, ...kinds))[0];
+  if (!titles.some(t => t.kind === 'qty')) return null;
+  const code = rest.filter(w => SKU.test(w.s) && /\d/.test(w.s) && !/^\d{1,2}[./]\d{1,2}[./]\d{2,4}$/.test(w.s));
+  const sku = code.filter(w => near(w, titles, 'sku') < 0.06).sort((a, b) => near(a, titles, 'sku') - near(b, titles, 'sku'))[0] || (titles.some(t => t.kind === 'sku') ? null : code.find(w => w.s.length >= 5));
+  const qty = closest(['qty'], 0.05, [sku]); if (!qty) return null;
+  const total = closest(['total'], 0.09, [sku, qty]), price = closest(['price'], 0.05, [sku, qty, total]);
+  const said = rest.filter(w => ![sku, qty, total, price].includes(w) && isNaN(v(w)) && w.s !== '-' && !JUNK.test(w.s) && !UNIT.test(w.s)), desc = (said.some(w => HEB.test(w.s)) ? said.reverse() : said).map(w => w.s).join(' ').slice(0, 120);
+  if (!sku && !HEB.test(desc)) return null;
+  const t = total ? v(total) : null, minus = t < 0 || /^RT/.test(note) || rest.some(w => w.s === '-' && Math.abs(w.x1 - qty.x0) < 0.02);   // goods sent back
+  const q = minus ? -Math.abs(v(qty)) : v(qty);
+  return { note, sku: sku?.s || '', desc, qty: q, uom: rest.find(w => UNIT.test(w.s))?.s || '', price: t && q ? Math.abs(t / q) : null, list: price ? v(price) : null, total: minus && t ? -Math.abs(t) : t, sure: !!sku && q !== 0 };
+}
+const DATE = /(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](20\d\d|\d\d)(?!\d)/;
+const isoOf = m => { if (!m || +m[1] > 31 || +m[2] > 12) return ''; return `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; };
+// → one entry for each page: the document's own number and date, and its lines
+export function parseGoods(pages) {
+  const all = pages.flat().map(i => norm(i.s)).join(' '), back = !/כמות|מחיר/.test(all) && /תומכ|ריחמ/.test(all); let titles = [];
+  return pages.map(items => {
+    const rows = rowsOf(back ? items.map(i => ({ ...i, s: HEB.test(i.s) ? flip(i.s).replace(/[A-Za-z0-9.,/%-]+/g, flip) : i.s })) : items), lines = [], head = []; let on = false;
+    rows.forEach((row, n) => {
+      const own = titlesOf(row), plain = row.words.every(w => !NUM.test(w.s));
+      if (plain && own.length >= 2 && own.some(t => t.kind === 'qty') && own.some(t => ['sku', 'desc', 'price', 'total'].includes(t.kind))) {
+        titles = [...own, ...[rows[n - 1], rows[n + 1]].filter(r => r && Math.abs(r.y - row.y) < 0.022 && r.words.every(w => !NUM.test(w.s))).flatMap(titlesOf).filter(t => !own.some(o => o.kind === t.kind))]; on = true; return;
+      }
+      if (!on) head.push(textOf(row));
+      const r = on && goodsRow(row, titles); if (r) lines.push(r);
+    });
+    const top = head.join(' '), nos = top.match(DOC) || [], dated = head.filter(t => DATE.test(t));
+    return { no: nos.find(x => x.startsWith('SH')) || nos[0] || '', date: isoOf((dated.find(t => /תאריך/.test(t) && !/הדפסה|לתשלום|ערך/.test(t)) || dated.find(t => !/הדפסה|לתשלום/.test(t)) || dated[0] || '').match(DATE)), lines };
+  });
+}

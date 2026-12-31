@@ -476,7 +476,10 @@ async function seedDemoInvoices() {
   return list;
 }
 let seeding = null;
-export async function listInvoices() {
+// Delivery notes are kept with the invoices' files but are not invoices: only their own screen gets them.
+export const listInvoices = async () => (await listFiles()).filter(x => x.kind !== 'delivery');
+export const listNotes = async () => (await listFiles()).filter(x => x.kind === 'delivery');
+async function listFiles() {
   if (!sb) {
     // newer sample invoices replace the older samples; files uploaded in the demo stay
     if (local.invoicesSeeded !== 3) await (seeding ||= (async () => {  // two screens can ask at once: seeded only once
@@ -567,13 +570,13 @@ export async function uploadInvoice(file, meta) {
   const id = uid();
   if (!sb) {
     const path = `inv/${id}.pdf`; await idbDo('readwrite', s => s.put(file, path));
-    const inv = { id, date: meta.date, dateChecked: !!meta.dateChecked, supplier: meta.supplier || '', subject: '', amount: meta.amount ?? null, path, fileName: file.name, source: 'upload', receivedAt: new Date().toISOString() };
+    const inv = { id, date: meta.date, dateChecked: !!meta.dateChecked, supplier: meta.supplier || '', subject: meta.subject || '', ...(meta.kind ? { kind: meta.kind } : {}), amount: meta.amount ?? null, path, fileName: file.name, source: 'upload', receivedAt: new Date().toISOString() };
     local.invoices = [...(local.invoices || []), inv]; saveLocal(); return inv;
   }
   const user = await getUser(), path = `${user.id}/${id}.pdf`;
   const up = await sb.storage.from('invoices').upload(path, file, { contentType: 'application/pdf' }); if (up.error) throw up.error;
   const { data, error } = await sb.from('invoices').insert({ owner: user.id, invoice_date: meta.date, date_checked: !!meta.dateChecked, supplier: meta.supplier || null,
-    amount: meta.amount ?? null, file_path: path, file_name: file.name.slice(0, 120), source: 'upload' }).select().single();
+    amount: meta.amount ?? null, file_path: path, file_name: file.name.slice(0, 120), source: 'upload', ...(meta.kind ? { kind: meta.kind } : {}), ...(meta.subject ? { subject: meta.subject } : {}) }).select().single();
   if (error) throw error;
   return invFromRow(data);
 }

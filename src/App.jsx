@@ -14,6 +14,7 @@ import Login from './screens/Login.jsx';
 import Quote from './screens/Quote.jsx';
 import Transfer from './screens/Transfer.jsx';
 import Invoices from './screens/Invoices.jsx';
+import Notes from './screens/Notes.jsx';
 import { CompareScreen } from './screens/InvoiceCompare.jsx';
 import PriceList from './screens/PriceList.jsx';
 import { clientsToSave } from './util.js';
@@ -77,10 +78,10 @@ function Owner({ page, sub }) {
 
   const pending = jobs.filter(j => j.status === 'pending' && j.kind !== 'block' && j.quoteStatus !== 'sent').length;
   const props = { sub, profile, jobs, clients, reload, setProfile, news, files, onFiles: setFiles };
-  const screens = { today: Today, money: Money, profit: Profit, calendar: Calendar, requests: Requests, invoices: Invoices, compare: CompareScreen, prices: PriceList, clients: Clients, settings: Settings };
+  const screens = { today: Today, money: Money, profit: Profit, calendar: Calendar, requests: Requests, invoices: Invoices, compare: CompareScreen, prices: PriceList, notes: Notes, clients: Clients, settings: Settings };
   const at = !screens[page] ? 'today' : page === 'clients' && sub === 'owed' ? 'owed' : page, Screen = screens[page] || Today;
   // Four places and the + between them; the other screens belong to one of the four. The same bar on a phone and on a computer.
-  const under = { owed: 'money', invoices: 'money', profit: 'money', compare: 'money', prices: 'money', clients: 'today', settings: 'today' };
+  const under = { owed: 'money', invoices: 'money', profit: 'money', compare: 'money', prices: 'money', notes: 'money', clients: 'today', settings: 'today' };
   const link = (id, label, icon, n) => <a key={id} href={`#/${id === 'today' ? '' : id === 'owed' ? 'clients/owed' : id}`} className={[at === id && 'on', under[at] === id && 'near'].filter(Boolean).join(' ')} aria-current={at === id ? 'page' : undefined}>
     <Icon name={icon} /><span>{label}</span>{n > 0 && <i className="badge">{n}</i>}</a>;
   return (

@@ -32,7 +32,7 @@ export function copy(text, toast) {
 }
 
 // The suppliers' two screens: what each item cost last, and what changed between invoices.
-export const SupplierTabs = ({ on }) => <div className="seg-nav" role="tablist">{[['prices', 'מחירון', '#/prices'], ['compare', 'השוואה', '#/compare']].map(([k, t, href]) => <a key={k} role="tab" aria-selected={on === k} className={on === k ? 'on' : ''} href={href}>{t}</a>)}</div>;
+export const SupplierTabs = ({ on }) => <div className="seg-nav" role="tablist">{[['prices', 'מחירון', '#/prices'], ['compare', 'השוואה', '#/compare'], ['notes', 'תעודות משלוח', '#/notes']].map(([k, t, href]) => <a key={k} role="tab" aria-selected={on === k} className={on === k ? 'on' : ''} href={href}>{t}</a>)}</div>;
 
 // Navigation: opens Waze with the address already in it. The colleague's page uses the web address, which works without the app too.
 export function WazeBtn({ address, web }) {

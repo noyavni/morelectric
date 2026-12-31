@@ -1,6 +1,6 @@
 // Reading invoice PDFs in the browser: finds the invoice date (and total, when it can) in the PDF's text.
 // pdf.js is loaded only when an invoice is actually read.
-import { parseTable } from './lines.js';
+import { parseTable, parseGoods } from './lines.js';
 let lib;
 async function pdfjs() {
   if (!lib) {
@@ -115,7 +115,13 @@ export function readPages(pages, bounds) {
 }
 
 // ---------- Item lines (for comparing invoices) ----------
-export async function readInvoiceLines(blob) {
+export const readInvoiceLines = async blob => parseTable(await placedText(blob));
+// A delivery note, or the monthly invoice that lists the notes: { pages, text }. No text at all = a scanned picture.
+export async function readGoods(blob) {
+  const pages = await placedText(blob);
+  return { pages: parseGoods(pages), text: pages.flat().map(x => x.s).join(' ').slice(0, 4000) };
+}
+async function placedText(blob) {
   const { getDocument, Util } = await pdfjs();
   const doc = await getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise, pages = [];
   for (let i = 1; i <= Math.min(doc.numPages, 40); i++) {  // a monthly invoice can be many pages long
@@ -125,7 +131,7 @@ export async function readInvoiceLines(blob) {
       return { s: x.str, x0: m[4] / v.width, x1: (m[4] + x.width) / v.width, y: m[5] / v.height, h: h / v.height };
     }));
   }
-  return parseTable(pages);
+  return pages;
 }
 
 // ---------- Logos ----------

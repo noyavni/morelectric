@@ -176,7 +176,7 @@ export async function pricesPdf(rows, store, vat, day) {
     const o = { size: 21 };
     text(fit(r.desc || 'פריט', 355, '400 21px'), R - 14, y + 30, o); text(fit(r.sku || '-', 203, '400 21px'), R - 390, y + 30, o);
     if (r.price != null) { text(m2(r.list), R - 605, y + 30, o); text(r.off > 0 ? `${r.off}%` : '-', R - 725, y + 30, o); }
-    text(dmy(r.date), R - 795, y + 30, { ...o, color: grey }); text(r.price == null ? 'לבדיקה' : `${m2(r.price)}${r.doubt ? ' *' : ''}`, M + 14, y + 30, { ...o, bold: true, left: true }); y += 44; line(y - 2);
+    text(dmy(r.date), R - 795, y + 30, { ...o, color: grey }); text(r.price == null ? (r.note ? 'אין מחיר' : 'לבדיקה') : `${m2(r.price)}${r.doubt ? ' *' : ''}`, M + 14, y + 30, { ...o, bold: true, left: true }); y += 44; line(y - 2);
   }
   return p.done(`המחיר האחרון ששולם, לפי החשבוניות.${rows.some(r => r.doubt) ? ' * מחיר לבדיקה.' : ''}`);
 }
