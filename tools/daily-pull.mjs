@@ -17,9 +17,9 @@ const post = b => { const f = path.join(tmp, 'body'); fs.writeFileSync(f, JSON.s
 // emails by id, from the logs of the sessions on this machine
 const mails = {}, walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith('.jsonl') ? [path.join(d, e.name)] : []));
 for (const f of walk(path.join(os.homedir(), '.claude/projects'))) for (const l of fs.readFileSync(f, 'utf8').split('\n')) {
-  if (!l.includes('plaintextBody')) continue;
+  if (!l.includes('historyId')) continue;
   let o; try { o = JSON.parse(l); } catch { continue; }
-  for (const c of [].concat(o.message?.content || [])) if (c.type === 'tool_result') try { const m = JSON.parse([].concat(c.content).map(x => x.text ?? x).join('')); if (m.id && m.plaintextBody) mails[m.id] = m; } catch { /* not an email */ }
+  for (const c of [].concat(o.message?.content || [])) if (c.type === 'tool_result') try { const m = JSON.parse([].concat(c.content).map(x => x.text ?? x).join('')); if (m.id && m.sender && m.date) mails[m.id] = { plaintextBody: '', ...m };  // an email can have a file and no text } catch { /* not an email */ }
 }
 const box = { console, Utilities: { base64Decode: s => [...Buffer.from(s, 'base64')] }, UrlFetchApp: { fetch(u, o = {}) {
   const h = path.join(tmp, `h${n}`), b = path.join(tmp, `b${n++}`), a = ['--max-time', '25', '-D', h, '-o', b, '-w', '%{http_code}'];
