@@ -27,14 +27,14 @@ export function reportCsv(r, store) {
 const W = 1240, H = 1754, M = 90, R = W - M;  // A4 at 150 dpi
 // A4 pages to draw on, right to left.
 async function paper() {
-  await Promise.all(['400', '700'].map(w => document.fonts?.load(`${w} 24px Heebo`, 'אבג 123'))).catch(() => {});
+  await Promise.all(['400', '700'].map(w => document.fonts?.load(`${w} 24px Rubik`, 'אבג 123'))).catch(() => {});
   const pages = []; let g;
   const p = {
     page() { const c = document.createElement('canvas'); c.width = W; c.height = H; g = c.getContext('2d'); g.direction = 'rtl'; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); pages.push([c, g]); },
-    text(s, x, y, { size = 24, bold, color = '#1d232b', left, ltr } = {}) { g.font = `${bold ? 700 : 400} ${size}px Heebo, Arial, sans-serif`; g.fillStyle = color; g.textAlign = left ? 'left' : 'right'; g.direction = ltr ? 'ltr' : 'rtl'; g.fillText(s, x, y); },
+    text(s, x, y, { size = 24, bold, color = '#1d232b', left, ltr } = {}) { g.font = `${bold ? 700 : 400} ${size}px Rubik, Arial, sans-serif`; g.fillStyle = color; g.textAlign = left ? 'left' : 'right'; g.direction = ltr ? 'ltr' : 'rtl'; g.fillText(s, x, y); },
     box(y, h, color) { g.fillStyle = color; g.fillRect(M, y, W - 2 * M, h); },
     line(y, color = '#d9dde3', h = 2) { p.box(y, h, color); },
-    fit(s, w, font = '400 24px') { g.font = `${font} Heebo, Arial, sans-serif`; if (g.measureText(s).width <= w) return s; while (s && g.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; },
+    fit(s, w, font = '400 24px') { g.font = `${font} Rubik, Arial, sans-serif`; if (g.measureText(s).width <= w) return s; while (s && g.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; },
     async done(foot) {
       pages.forEach(([, ctx], i) => { g = ctx; p.text(`${foot} עמוד ${i + 1} מתוך ${pages.length}`, R, H - 60, { size: 18, color: '#5b6572' }); });
       return pdfOf(await Promise.all(pages.map(([c]) => new Promise(ok => c.toBlob(async b => ok(new Uint8Array(await b.arrayBuffer())), 'image/jpeg', 0.9)))));

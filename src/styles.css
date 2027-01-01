@@ -244,7 +244,7 @@ label.inline input{width:auto;min-height:0;margin:0;accent-color:var(--copper)}
 .folders-bar{align-items:center;justify-content:space-between;margin:0 0 10px}
 .recurring{margin:0 0 10px}.rec-list{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px}.rec-list li{padding:6px 8px;border:1px solid var(--line,#ddd);border-radius:10px;overflow-wrap:anywhere}.rec-miss{color:var(--danger,#b42318);font-weight:600;font-size:.9em}
 
-/* ───────── design v2: graphite + copper, Heebo, soft surfaces ───────── */
+/* ───────── design v2: graphite + copper, Rubik, soft surfaces ───────── */
 :root{
   --bg:light-dark(#f1f2f4,#0e1014);--surface:light-dark(#ffffff,#171a20);--surface-2:light-dark(#f7f8f9,#1d2129);
   --ink:light-dark(#171a1f,#eef0f3);--mute:light-dark(#646b76,#9aa3b2);--line:light-dark(#e3e5e9,#2a2f39);
@@ -253,7 +253,7 @@ label.inline input{width:auto;min-height:0;margin:0;accent-color:var(--copper)}
   --red:light-dark(#c0362c,#ff8a7e);--green:light-dark(#2f7a52,#6fcf97);
   --shadow:0 1px 2px rgba(16,20,28,.05),0 6px 20px -8px rgba(16,20,28,.12);
   --shadow-lift:0 2px 4px rgba(16,20,28,.06),0 18px 40px -16px rgba(16,20,28,.22);
-  --r:16px;--font:Heebo,Assistant,Arial,sans-serif
+  --r:16px;--font:Rubik,Heebo,Arial,sans-serif
 }
 body{font:16px/1.55 var(--font);font-feature-settings:"tnum" 0;background:var(--bg);-webkit-font-smoothing:antialiased}
 h1,h2,h3,.when,.t,.strip b,.sum .big,.inv-list .no{font-family:var(--font)}
@@ -613,3 +613,7 @@ dialog.sheet::backdrop{background:rgba(10,12,16,.5);backdrop-filter:blur(2px)}
 .dn-issue h3{display:flex;justify-content:space-between;gap:12px;margin:0;font-size:16.5px}.dn-issue h3 b{white-space:nowrap}.dn-issue p{margin:4px 0 0;color:var(--mute);overflow-wrap:anywhere}.dn-issue.done{opacity:.6}.dn-vs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.dn-vs div{border:1px solid var(--line);border-radius:12px;padding:8px 12px;color:var(--mute);font-size:14px}.dn-vs b{display:block;color:var(--ink);font-size:17px}.dn-issue .row-gap{margin-top:12px}
 .dn-note{border:1px solid var(--line);border-radius:14px;background:var(--surface);margin-bottom:8px;padding:0 14px}.dn-note>button{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:58px;text-align:start;font-weight:400}.dn-note>button>span:first-child{display:grid}.dn-note table{width:100%;border-collapse:collapse;font-size:15px;margin-bottom:10px}.dn-note th{font-weight:500;font-size:13px;color:var(--mute);text-align:start}.dn-note td,.dn-note th{border-top:1px solid var(--line);padding:8px 4px;vertical-align:top}.dn-note td:first-child{overflow-wrap:anywhere}.dn-note td small{display:block;color:var(--mute)}.dn-note td+td{white-space:nowrap}.dn-note .row-gap{padding-bottom:12px}
 .dn textarea{width:100%;min-height:200px;margin:8px 0}
+/* the text beside a date or a sum wraps, so they stay inside the card */
+.month-head,.balance-row{white-space:normal}
+.month-head>span:first-child,.balance-row>span:first-child{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+.month-head>span:last-child:not(:first-child),.balance-row>.balance-sum{flex:none;white-space:nowrap}
