@@ -32,7 +32,7 @@ export default function Clients({ jobs, clients: saved, reload, profile, sub }) 
         <label htmlFor="cq" className="muted" style={{ marginTop: 0 }}>חיפוש לפי שם, עיר, טלפון או כתובת</label>
         <input id="cq" type="search" value={q} onChange={e => setQ(e.target.value)} />
         <div className="chips" role="radiogroup" aria-label="סינון">
-          {[['all', 'כולם'], ['fav', `⭐ מועדפים (${counts.fav})`], ['ret', `↻ חוזרים (${counts.ret})`]].map(([k, t]) =>
+          {[['all', 'כולם'], ['fav', `מועדפים (${counts.fav})`], ['ret', `חוזרים (${counts.ret})`]].map(([k, t]) =>
             <button key={k} role="radio" aria-checked={only === k} className={only === k ? 'on' : ''} onClick={() => setOnly(k)}>{t}</button>)}
         </div>
         <div className="list">
@@ -43,8 +43,8 @@ export default function Clients({ jobs, clients: saved, reload, profile, sub }) 
                 <button className="ghost who" onClick={() => setOpen(open === c.key ? null : c.key)} aria-expanded={open === c.key}>
                   <h3>{c.name || 'ללא שם'}{c.city && <span className="city"> · {c.city}</span>}</h3>
                   <span className="badges">
-                    {c.favorite && <span className="badge-fav">⭐ מועדף</span>}
-                    {c.returning && <span className="badge-ret">↻ חוזר</span>}
+                    {c.favorite && <span className="badge-fav">מועדף</span>}
+                    {c.returning && <span className="badge-ret">חוזר</span>}
                     <span className="muted small">{c.jobs.length ? `${c.jobs.length} ${c.jobs.length === 1 ? 'עבודה' : 'עבודות'}${next ? ` · הבאה: ${dayLabel(next.day)}` : ` · אחרונה: ${dayLabel(c.jobs[0].day)}`}` : 'אין עבודות ביומן'}</span>
                   </span>
                 </button>
@@ -59,7 +59,7 @@ export default function Clients({ jobs, clients: saved, reload, profile, sub }) 
                       <p className="small" style={{ margin: 0 }}>{c.phone ? <span dir="ltr">{c.phone}</span> : 'אין טלפון'}{c.address ? ` · ${c.address}` : ''}</p>
                       <button onClick={() => setEdit(c)}>עריכת פרטים</button>
                     </div>
-                    {c.note && <p className="note">📝 {c.note}</p>}
+                    {c.note && <p className="note">{c.note}</p>}
                     {c.jobs.map(j => <div key={j.id}><span>{j.title || j.note || 'פנייה'}</span><span className="muted" style={{ whiteSpace: 'nowrap' }}>{dayLabel(j.day)}, {hh(j.start)}{j.status === 'pending' ? ' · ממתין' : ''}{j.status === 'transferred' ? ` · הועבר ל${j.transferTo?.name || 'קולגה'}` : ''}</span></div>)}
                   </div>
                 )}
@@ -113,8 +113,8 @@ function EditClient({ client, onClose, reload }) {
         <label htmlFor="e-city">עיר</label><input id="e-city" value={f.city} onChange={set('city')} placeholder={cityOf(f.address) || 'למשל: רחובות'} />
         <label htmlFor="e-note">הערה (רק אתה רואה)</label><textarea id="e-note" rows="2" value={f.note} onChange={set('note')} placeholder="למשל: קוד לשער 1234, יש כלב" />
         <div className="checks">
-          <label><input type="checkbox" checked={!!f.favorite} onChange={set('favorite')} />⭐ לקוח מועדף <span className="muted small">(מקבל עדיפות ומופיע ראשון)</span></label>
-          <label><input type="checkbox" checked={!!f.returning} onChange={set('returning')} />↻ לקוח חוזר</label>
+          <label><input type="checkbox" checked={!!f.favorite} onChange={set('favorite')} />לקוח מועדף <span className="muted small">(מקבל עדיפות ומופיע ראשון)</span></label>
+          <label><input type="checkbox" checked={!!f.returning} onChange={set('returning')} />לקוח חוזר</label>
         </div>
         <p className="err" role="alert">{err}</p>
         <div className="row-gap"><button className="pri" disabled={busy}>שמירה</button><button type="button" onClick={onClose}>ביטול</button></div>

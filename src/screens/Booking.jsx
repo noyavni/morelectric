@@ -104,7 +104,7 @@ export default function Booking({ slug }) {
                 <label htmlFor="b-addr">כתובת</label><input id="b-addr" autoComplete="street-address" value={f.address} onChange={set('address')} />
                 <fieldset className="plain"><legend>סוג הפנייה</legend>
                   <div className="seg">
-                    {CATEGORIES.map(([k, t, ic]) => <label key={k}><input type="radio" name="b-cat" value={k} checked={f.category === k} onChange={() => setF({ ...f, category: k })} />{ic} {t}</label>)}
+                    {CATEGORIES.map(([k, t]) => <label key={k}><input type="radio" name="b-cat" value={k} checked={f.category === k} onChange={() => setF({ ...f, category: k })} />{t}</label>)}
                   </div>
                 </fieldset>
                 <label htmlFor="b-note">מה צריך לעשות?</label><textarea id="b-note" rows="3" placeholder="למשל: שקע שלא עובד במטבח" value={f.note} onChange={set('note')} />

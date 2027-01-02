@@ -144,9 +144,8 @@ export function buildClients(jobs, saved = []) {
   });
 }
 // Request types. A request without one is guessed from the client's words.
-export const CATEGORIES = [['fault', 'תקלה', '🔧'], ['install', 'התקנה', '🔌'], ['meeting', 'פגישה', '🤝']];
+export const CATEGORIES = [['fault', 'תקלה'], ['install', 'התקנה'], ['meeting', 'פגישה']];
 export const catName = k => (CATEGORIES.find(c => c[0] === k) || [])[1] || 'ללא סוג';
-export const catIcon = k => (CATEGORIES.find(c => c[0] === k) || [])[2] || '•';
 export function guessCategory(text) {
   const t = String(text || '');
   if (/לא עובד|לא נדלק|קופץ|שרוף|מהבהב|תקלה|נפל|קצר|ריח|ניצוץ|תקוע|נשרף|הפסקת/.test(t)) return 'fault';

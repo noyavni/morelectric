@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as store from '../store.js';
 import { Sheet, useToast } from '../components.jsx';
-import { addDays, catIcon, categoryOf, dayLabel, hh, isPast, money, today } from '../util.js';
+import { addDays, dayLabel, hh, isPast, money, today } from '../util.js';
 import { docsOf } from './MorningDoc.jsx';
 
 // "סיימתי": closing a job with one hand on the phone: photo → added materials → final price → a Morning document to approve.
@@ -51,7 +51,7 @@ export function Unbilled({ jobs, onBill, onFinish, onOpen, reload }) {
       {open.length > 3 && <button className="linklike" onClick={() => setMore(!more)}>{more ? 'הצגת פחות' : `הצגת כל ה-${open.length}`}</button>}
     </section>}
     {past.length > 0 && <section className="past-jobs" aria-label="עבודות שהזמן שלהן עבר"><h2>הסתיימו?</h2>
-      <ul>{past.map(j => <li key={j.id}><button className="ghost ub-job" onClick={() => onOpen(j)}><span><b>{catIcon(categoryOf(j))} {j.clientName || j.title || 'עבודה'}</b><small className="muted">{dayLabel(j.day)}, {hh(j.start)}</small></span></button>
+      <ul>{past.map(j => <li key={j.id}><button className="ghost ub-job" onClick={() => onOpen(j)}><span><b>{j.clientName || j.title || 'עבודה'}</b><small className="muted">{dayLabel(j.day)}, {hh(j.start)}</small></span></button>
         <button className="pri" onClick={() => onFinish(j)}>✓ סיימתי</button></li>)}</ul></section>}
   </>;
 }

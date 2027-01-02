@@ -85,7 +85,7 @@ function Owner({ page, sub }) {
   const link = (id, label, icon, n) => <a key={id} href={`#/${id === 'today' ? '' : id === 'owed' ? 'clients/owed' : id}`} className={[at === id && 'on', under[at] === id && 'near'].filter(Boolean).join(' ')} aria-current={at === id ? 'page' : undefined}>
     <Icon name={icon} /><span>{label}</span>{n > 0 && <i className="badge">{n}</i>}</a>;
   return (
-    <div className="app">
+    <div className="app" data-page={at}>
       {store.mode === 'local' && <div className="demo">מצב הדגמה: הנתונים נשמרים רק בדפדפן הזה</div>}
       {error && <div className="demo" role="alert">{error}</div>}
       <FaceOffer />

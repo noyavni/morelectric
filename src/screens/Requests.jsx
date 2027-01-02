@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import * as store from '../store.js';
 import { MessageSheet, useToast, Attachments } from '../components.jsx';
 import MorningDoc, { MorningDocs, quoteUrl } from './MorningDoc.jsx';
-import { addDays, today, dayLabel, hh, durText, freeHours, room, overlaps, confirmText, quoteText, money, uid, phoneKey, cityOf, CATEGORIES, catName, catIcon, categoryOf, transferState, transferLabel } from '../util.js';
+import { addDays, today, dayLabel, hh, durText, freeHours, room, overlaps, confirmText, quoteText, money, uid, phoneKey, cityOf, CATEGORIES, catName, categoryOf, transferState, transferLabel } from '../util.js';
 
 export { quoteUrl };
 
@@ -21,7 +21,7 @@ export default function Requests({ profile, jobs, clients = [], reload }) {
         <p>{pending.length ? `${pending.length} לקוחות מחכים לתשובה` : 'אין בקשות שמחכות'}</p></div></div></header>
       <main>
         {pending.length > 0 && <div className="chips" role="radiogroup" aria-label="סוג בקשה">
-          {[['all', 'הכל', ''], ...CATEGORIES].map(([k, t, ic]) => {
+          {[['all', 'הכל'], ...CATEGORIES].map(([k, t, ic]) => {
             const n = k === 'all' ? pending.length : pending.filter(j => categoryOf(j) === k).length;
             return <button key={k} role="radio" aria-checked={cat === k} className={cat === k ? 'on' : ''} onClick={() => setCat(k)}>{ic && `${ic} `}{t} ({n})</button>;
           })}
@@ -31,7 +31,7 @@ export default function Requests({ profile, jobs, clients = [], reload }) {
           if (!group.length) return cat === 'all' ? null : <div className="empty" key={k}>אין בקשות מסוג {catName(k)}</div>;
           return (
             <section key={k} aria-label={catName(k)}>
-              <h2 className="cat-head">{catIcon(k)} {catName(k)} <span className="muted">({group.length})</span></h2>
+              <h2 className="cat-head">{catName(k)} <span className="muted">({group.length})</span></h2>
               {group.map(j => <Request key={j.id} job={j} who={who(j)} profile={profile} jobs={jobs} reload={reload} onMessage={setMsg} onMorning={setMq} />)}
             </section>
           );
@@ -94,11 +94,11 @@ function Request({ job, who, profile, jobs, reload, onMessage, onMorning }) {
       <div className="job pending" style={{ minHeight: 0 }}>
         <p className="cat-line"><label htmlFor={`c-${job.id}`} className="sr-only">סוג בקשה</label>
           <select id={`c-${job.id}`} className="cat-sel" value={categoryOf(job)} onChange={e => setCategory(e.target.value)}>
-            {CATEGORIES.map(([k, t, ic]) => <option key={k} value={k}>{ic} {t}</option>)}
+            {CATEGORIES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
           </select></p>
         <h3>{who.name || job.clientName}{(who.city || cityOf(job.address)) && <span className="city"> · {who.city || cityOf(job.address)}</span>}<span className="tag">ממתין לאישור</span></h3>
-        {(who.favorite || who.returning) && <p className="badges">{who.favorite && <span className="badge-fav">⭐ לקוח מועדף · עדיפות</span>}{who.returning && <span className="badge-ret">↻ לקוח חוזר</span>}</p>}
-        {who.note && <p className="note">📝 {who.note}</p>}
+        {(who.favorite || who.returning) && <p className="badges">{who.favorite && <span className="badge-fav">לקוח מועדף · עדיפות</span>}{who.returning && <span className="badge-ret">↻ לקוח חוזר</span>}</p>}
+        {who.note && <p className="note">{who.note}</p>}
         <p dir="ltr" style={{ textAlign: 'right' }}>{job.phone}</p>
         {job.address && <p>{job.address}</p>}
         {job.note && <p>״{job.note}״</p>}
@@ -124,7 +124,7 @@ function Request({ job, who, profile, jobs, reload, onMessage, onMorning }) {
         <div className="quote-row">
           <QuoteState job={job} />
           <div className="row-gap" style={{ marginTop: 0 }}>
-            <button type="button" className="morning-btn" disabled={busy} onClick={() => onMorning({ job, who, price, priceNote })}>🧾 מורנינג: הצעה / חשבונית</button>
+            <button type="button" className="morning-btn" disabled={busy} onClick={() => onMorning({ job, who, price, priceNote })}>מורנינג: הצעה / חשבונית</button>
             <button type="button" className="ghost" disabled={busy} onClick={sendQuote}>{!job.quoteStatus ? 'בלי מורנינג' : priceChanged ? 'עדכון מחיר בלי מורנינג' : 'שליחה שוב'}</button>
           </div>
         </div>

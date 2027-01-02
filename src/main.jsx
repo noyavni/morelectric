@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import './styles.css';
+import './design.css';
 import { framed } from './util.js';
 
 // Inside a framed preview (the demo inside Claude), links that open a new tab can end up inside the frame,

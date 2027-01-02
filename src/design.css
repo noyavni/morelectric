@@ -1,0 +1,148 @@
+/* ───────── design v3: the colours and the shapes of the MOR ELECTRIC logo: charcoal #2E3440, copper #D4874A, white. Loaded after styles.css ───────── */
+:root{
+  --green:light-dark(#2b7340,#7ccb92);--earth:#f0c419;--band:light-dark(#e6eaec,#14191c);--shadow:none;--shadow-lift:none;--slot:light-dark(#2a3940,#0c1113)}
+h1,h2,h3,.when,.t,.strip b{font-weight:600;letter-spacing:-.01em}.top::after{display:none}
+.top h1{font-size:30px}.top p{opacity:1;font-size:15px}
+.top .icon-btn,.top .icon-btn:hover,.top button:not(.strip button){background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:10px}
+.demo{background:var(--slot);color:#dfe7ea;border:0}
+.strip{border-bottom:3px solid var(--rail);gap:4px}.strip button{border-radius:8px 8px 0 0}.strip button:hover:not(:disabled){background:var(--door)}
+.top .strip button.on,.top .strip button.on:hover{background:var(--surface);color:var(--ink);box-shadow:none;border:0}
+.strip small{opacity:1}.load{background:var(--line)}.load i{background:var(--blue)}
+.nav{background:var(--surface);backdrop-filter:none;-webkit-backdrop-filter:none}
+.nav>a.on,.nav>a.on svg{color:var(--blue)}.nav>a.near svg{color:var(--blue)}.nav>a.on::before{top:-1px;height:3px;width:44px;border-radius:0 0 3px 3px;background:var(--blue)}
+.plus{border-radius:16px;box-shadow:0 0 0 5px var(--surface)}
+.badge{color:var(--on-copper)}
+button,.btn{border-radius:10px}.pri{background:var(--blue);box-shadow:none;color:var(--on-blue)}
+input,select,textarea{border-radius:10px}input:focus,select:focus,textarea:focus{border-color:var(--blue);box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 22%,transparent)}
+:focus-visible{outline-color:var(--blue)}.linklike{color:var(--blue)}
+.chips button{border-radius:8px;box-shadow:none}.chips button.on{box-shadow:none}
+.kind-tabs{background:var(--door)}.kind-tabs button.on{box-shadow:none}
+.nj-fin{border-inline-start:8px solid var(--earth);border-radius:10px;font-weight:700}.job{border-radius:8px;border-inline-start-width:5px}.tag{border-radius:5px}
+.free,.quick{border:1px solid var(--line);background:transparent;border-radius:8px}
+.next-job{border:0;border-inline-start:0}
+.unbilled,.new-inv{border:0;border-radius:10px;box-shadow:none;background:var(--surface)}.ub-top h2{color:inherit;font-weight:600}.ub-top>i{font-weight:500}
+.day-money a,.day-wait,.past-jobs{border-radius:10px;border-color:transparent}
+.toast{background:var(--slot)}
+:root{--gut:max(16px,calc(var(--vw)*4))}
+:root :is(.card,.client,.month,.job,.day-money a,.day-wait,.past-jobs,.unbilled,.new-inv,.next-job,button,.btn,input,select,textarea,.chips button,.kind-tabs,.tag,.badge){border-radius:3px}
+:root .ub-top{background:none;color:var(--copper);padding-bottom:2px}
+:root .ub-top>i{display:none}
+:root .strip{border:0}
+:root .nj-acts .btn{min-height:52px}
+:root .top{background:var(--deep);color:#fff}
+:root .top p{color:var(--pale)}
+:root .top :is(.icon-btn,.icon-btn:hover,button:not(.strip button)){background:none;border-color:color-mix(in srgb,var(--pale) 50%,transparent);color:#fff}
+:root .strip button{color:var(--pale)}
+:root .strip button:hover:not(:disabled,.on){background:rgba(255,255,255,.1)}
+:root .strip button:not(.on) .load{background:rgba(255,255,255,.22)}
+:root .strip button:not(.on) .load i{background:#fff}
+:root main{padding-top:18px}
+.app[data-page=today] main{padding-top:0}
+:root .next-job.next-job{--ink:#fff;--surface:transparent;--line:color-mix(in srgb,var(--pale) 50%,transparent);color:#fff;border-radius:0;margin-inline:calc(-1*var(--gut));padding:6px var(--gut) 24px}
+:root .nj-when b{color:var(--pale);font-weight:500}
+:root .nj-fin{border:0}
+.app:not([data-page=today]) .top h1{font-weight:700;letter-spacing:-.045em;line-height:.95}
+:root .nj-main b{font-size:40px;font-weight:700;letter-spacing:-.035em;line-height:1.1}
+:root .nj-when span{font-size:19px}
+.bands{grid-template-columns:repeat(3,minmax(0,1fr));margin:0 calc(-1*var(--gut)) 20px}
+.bands a{position:relative;overflow:hidden;color:#fff;text-decoration:none;display:flex;align-items:center;padding-inline:var(--gut) 8px;line-height:1.25}
+.bands a.hot{grid-column:1/-1}
+.bands a:not(.hot){min-height:84px;padding-inline:12px 4px}
+.bands span{display:grid;position:relative;z-index:1}
+.bands b{font-size:25px;font-weight:600}
+.bands small{font-size:15px;font-variant-numeric:tabular-nums}
+.bands a:not(.hot) b{font-size:18px}
+.bands a:not(.hot) small{font-size:13px}
+.bands i{position:absolute;left:14px;font-style:normal;font-weight:700;letter-spacing:-.07em;color:rgba(255,255,255,.93)}
+:root .strip b{font-size:28px;letter-spacing:-.05em}
+:root .job.job{border:0}
+:root .job.block{--mute:light-dark(#5b6549,#b2bd99)}
+@media(max-width:374px){:root .day-money b{font-size:26px}}
+:root .t.t{font-size:22px;letter-spacing:-.03em}
+:root .t small{font-family:Rubik;letter-spacing:0;font-size:12.5px}
+.bands.bands i{top:9px;transform:none;font-size:118px;line-height:.86}
+.bands.bands a.hot{min-height:92px}
+:root:root{--deep:#2E3440;--pale:#d3d9e3;--bg:light-dark(#f2f4f7,#1e222a);--surface:light-dark(#fff,#2b313c);--surface-2:light-dark(#e9ecf1,#39404e);--panel:light-dark(#e9ecf1,#39404e);--door:light-dark(#dde1e8,#39404e);--ink:light-dark(#2E3440,#f0f2f6);--mute:light-dark(#5b6475,#b0b8c6);--line:light-dark(#d3d8e0,#485163);--rail:light-dark(#aab2c0,#657085);--blue:light-dark(#2E3440,#D4874A);--on-blue:light-dark(#fff,#1e222a);--copper:light-dark(#9a5420,#e8a66f);--on-copper:light-dark(#fff,#2b1607);
+  --tile:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%23fff'/><rect x='9' y='9' width='82' height='82' rx='17' fill='none' stroke='%232E3440' stroke-width='3.0'/><path d='M37 60V33L50 51 63 33V60' fill='none' stroke='%232E3440' stroke-width='4'/><circle cx='50' cy='72' r='8' fill='%23D4874A' opacity='.3'/><circle cx='50' cy='72' r='4.4' fill='%23D4874A'/></svg>")}
+@media(prefers-color-scheme:dark){:root:root{}}
+.app:not([data-page=today]) .top.top h1{font-size:44px}
+:root .nj-fin.nj-fin{background:#D4874A;color:#20242d}
+:root .plus.plus{background:#D4874A;color:#20242d}
+:root .nj-main.nj-main{align-content:center;background:none!important}
+.app:not([data-page=today]) .top .bar>div:first-child{padding-inline-start:54px}
+:root .bands .b-requests{background:#3c4455}
+:root .bands .b-invoices{color:#fff}
+:root .bands.bands a i{color:#eba873}
+:root .bands .b-calendar{background:#D4874A;color:#20242d}
+:root .bands .b-prices{background:#dd9c66;color:#20242d}
+:root .bands .b-clients{background:#e6b184;color:#20242d}
+:root .nav>a:first-of-type svg{visibility:hidden}
+:root .nav>a:first-of-type{background:var(--tile) center 3px/34px 34px no-repeat}
+@media(max-width:374px){}
+.app[data-page=calendar] .top.top .bar button:not(.strip button){padding:0 10px;min-width:38px}
+.app[data-page=calendar] .top .bar{gap:8px}
+.app[data-page=calendar] .top.top h1{font-size:36px}
+.app[data-page=calendar] .top .bar :is(div,nav):last-child{gap:4px;flex-wrap:nowrap}
+.app[data-page=calendar] .top .bar>div:first-child{flex:1 1 0;min-width:0}
+:root:root{--r:10px;--m:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='32 27 36 52'><path d='M34 62V31L50 53 66 31V62' fill='none' stroke='%238d99ad' stroke-width='2.6'/><circle cx='50' cy='72' r='6.5' fill='%23D4874A' opacity='.3'/><circle cx='50' cy='72' r='3.6' fill='%23D4874A'/></svg>");--work:light-dark(#3a4355,#4a5468)}
+:root :is(.btn,input,select,textarea,.chips button,.card,.client,.month,.unbilled,.past-jobs,.new-inv,.day-wait,.job.job,main button:not(.ghost,.linklike),.sheet button){border-radius:10px}
+:root .kind-tabs.kind-tabs{border-radius:12px}
+:root .kind-tabs.kind-tabs button{border-radius:9px}
+:root .badge.badge,:root .tag.tag{border-radius:6px}
+:root .nav .plus.plus{border-radius:17px}
+:root .top .bar button,:root .top .bar .icon-btn{border-radius:12px!important}
+:root .strip .on.on{border-radius:10px 10px 0 0}
+/* heads: the M stands at the far side of every screen that has room for it */
+.app:not([data-page=today]) .top .bar>div:first-child{padding:0;background:none}
+.app:not([data-page=today]):not([data-page=calendar]) .top:not(:has(.bar button,.bar a)) .bar{min-height:92px;padding-left:76px;background:var(--m) left 2px top 6px/54px auto no-repeat}
+:root .top.top h1{font-weight:700}
+/* home */
+:root .next-job.next-job.next-job{background:#2E3440 var(--m) left 18px top 38px/104px auto no-repeat;padding-bottom:26px}
+:root .nj-main.nj-main{min-height:150px;padding-left:124px}
+:root .nj-acts .btn.btn{background:#3c4557;border-color:#5b667c}
+:root .bands.bands .b-requests.hot{min-height:124px;background:#D4874A;color:#20242d}
+:root .bands.bands .b-requests.hot i{font-size:164px;color:#20242d;top:12px}
+:root .bands.bands .b-requests.hot b{font-size:32px}
+:root .bands.bands .b-requests.hot small{font-size:16.5px}
+:root .bands .b-owed{background:#414b5e}
+:root .bands .b-invoices{background:#525d73}
+:root .bands.bands a:not(.hot){background:light-dark(#fff,#2b313c);color:var(--ink);border-bottom:1px solid var(--line)}
+:root .bands.bands a:not(.hot)+a{border-inline-start:1px solid var(--line)}
+:root .bands.bands a:not(.hot) small{color:var(--mute)}
+/* calendar: work is solid, a request is an open question, a block is hatched */
+:root .job.job.job{background:var(--work);color:#fff;--ink:#fff;--mute:#d6dce6}
+:root .job.job.job.pending{background:light-dark(#fbeee2,#3f2d1f);color:light-dark(#2E3440,#f7ece2);--ink:light-dark(#2E3440,#f7ece2);--mute:light-dark(#5f5348,#dcc4ae);border:2px solid #D4874A}
+:root .pending.pending.pending .tag{background:light-dark(#9a5420,#D4874A);color:light-dark(#fff,#20242d)}
+:root .job.job.job.block{background:repeating-linear-gradient(135deg,light-dark(#e1e5ec,#343b48) 0 7px,light-dark(#eceff4,#2d333f) 7px 14px);color:light-dark(#2E3440,#f0f2f6);--ink:light-dark(#2E3440,#f0f2f6)}
+:root .job :is(select,input){color:light-dark(#2E3440,#f0f2f6)}
+/* money: the same bands as home */
+.app[data-page=money] main{padding-top:0}
+:root .day-money.day-money{margin:0 calc(-1*var(--gut)) 18px;gap:0}
+:root .day-money.day-money a{border:0;border-radius:0;padding:16px var(--gut);color:#fff}
+:root .day-money.day-money a>*{color:inherit}
+:root .day-money.day-money a small:first-child{font-size:17px;font-weight:600}
+:root .day-money.day-money a:nth-child(1){grid-column:1/-1;background:#D4874A;color:#20242d}
+:root .day-money.day-money a:nth-child(2){grid-column:1/-1;background:#414b5e}
+:root .day-money.day-money a:nth-child(3){background:#525d73}
+:root .day-money.day-money b{font-size:54px;line-height:1.05;letter-spacing:-.05em;font-weight:700}
+:root .day-money.day-money a:nth-child(n+2) b{font-size:44px;color:#f0b485}
+:root .unbilled.unbilled,:root .past-jobs.past-jobs,:root .day-wait.day-wait{border:0}
+:root .due{background:light-dark(#fbeee2,#3f2d1f);border:0}
+:root .bill-n.bill-n{color:#20242d;background:#D4874A}
+:root :is(.next-job,.nav,.top,.bands,.day-money) :focus-visible{outline-color:#D4874A}
+@media(max-width:374px){:root .nj-main.nj-main{padding-left:104px}:root .next-job.next-job.next-job{background-size:88px auto}.app:not([data-page=today],[data-page=calendar]) .top.top h1{font-size:36px}}
+:root .job.job.job.block.block .tag.tag{background:light-dark(#525d73,#566178);color:#fff}
+:root .sum{background:#2E3440}
+:root input[type=checkbox],:root input[type=radio]{accent-color:#b06a31}
+.app:not([data-page=today]):not([data-page=calendar]) .booking .top.top .bar.bar{background:none;padding-left:0;min-height:0}
+.app:is([data-page=compare],[data-page=notes]) .top.top h1{font-size:34px}
+:root .owed-sum.owed-sum,:root .pf-sum.pf-sum{background:#414b5e;color:#fff;border:0;border-radius:10px;padding:16px;margin:4px 0 14px}
+:root :is(.owed-sum,.pf-sum) :is(small,b,div,dt,dd){color:#fff!important}
+:root :is(.owed-sum,.pf-sum) b{letter-spacing:-.03em}
+:root .owed-sum .late b{color:#f0b485!important}
+/* home with nothing ahead, or with everything dealt with */
+.home>.empty{margin:0 calc(-1*var(--gut));padding:22px var(--gut) 30px;border:0;border-radius:0;background:#2E3440;color:#fff;font-size:20px;text-align:start}
+.bands.bands{display:flex;flex-wrap:wrap}
+.bands.bands a{flex:1 1 30%}
+.bands.bands a.hot{flex-basis:100%}
+:root .bands.bands .b-prices.hot{background:#39424f;color:#fff}

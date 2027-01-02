@@ -246,7 +246,7 @@ export default function Invoices({ profile, news, sub, files, onFiles }) {
         {wa && <div className="due"><span>הקובץ ירד למכשיר. פותחים וואטסאפ ומצרפים אותו:</span><a className="btn pri" href={wa} target="_blank" rel="noopener" onClick={() => setWa('')}>פתיחת וואטסאפ</a></div>}
         {dueOpen && <div className="due">
           <span><b>סוף חודש:</b> {byMonth(due).length} חשבוניות של {monthName(due)} מחכות לרואה החשבון.</span>
-          <button className="pri" disabled={!!busy} onClick={() => sendMonth(due)}>📲 שליחה אליי בוואטסאפ</button>
+          <button className="pri" disabled={!!busy} onClick={() => sendMonth(due)}>שליחה אליי בוואטסאפ</button>
         </div>}
         <div className="card inbox">
           <h2 style={{ marginTop: 0 }}>משיכה מה-Gmail</h2>
@@ -392,7 +392,7 @@ export default function Invoices({ profile, news, sub, files, onFiles }) {
                   ))}
                 </ol>
                 <div className="row-gap">
-                  <button className={wasSent ? '' : 'pri'} disabled={!!busy} onClick={() => sendMonth(m)}>📲 {wasSent ? 'שליחה שוב' : 'שליחה אליי בוואטסאפ'}</button>
+                  <button className={wasSent ? '' : 'pri'} disabled={!!busy} onClick={() => sendMonth(m)}>{wasSent ? 'שליחה שוב' : 'שליחה אליי בוואטסאפ'}</button>
                   {wasSent && <button className="ghost" onClick={() => unsend(m)}>סימון כלא נשלח</button>}
                 </div>
                 <DeleteBtn items={items} label={monthName(m)} group onDone={load} />
@@ -931,7 +931,7 @@ function Recurring({ list }) {
           <span>⚠️ <b>חסרה חשבונית של {b.name}</b>: היא מגיעה {b.label === 'חודשית' ? 'כל חודש' : b.label}, והאחרונה הייתה ב-{shortDate(b.last)}. הבאה הייתה צפויה בסביבות {shortDate(b.next)}.</span>
         </div>
       ))}
-      <button className="ghost small" aria-expanded={open} onClick={() => setOpen(!open)}>🔁 חשבוניות קבועות: {bills.length}{missing.length ? ` · ${missing.length} חסרות` : ' · הכול הגיע'} {open ? '▲' : '▼'}</button>
+      <button className="ghost small" aria-expanded={open} onClick={() => setOpen(!open)}>חשבוניות קבועות: {bills.length}{missing.length ? ` · ${missing.length} חסרות` : ' · הכול הגיע'} {open ? '▲' : '▼'}</button>
       {open && <ul className="rec-list">
         {bills.map(b => (
           <li key={b.name}>
